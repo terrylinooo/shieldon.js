@@ -107,6 +107,157 @@ function syntaxViolations(): string[] {
   );
 }
 
+function hasModifier(node: ts.Node, kind: ts.SyntaxKind): boolean {
+  return ts.canHaveModifiers(node) && (ts.getModifiers(node) ?? []).some((modifier) => modifier.kind === kind);
+}
+
+function parse(file: string): ts.SourceFile {
+  return ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+}
+
+/** `access-resource.ts` -> `AccessResource`. */
+function pascalName(file: string): string {
+  return (file.split('/').pop() ?? '')
+    .replace(/\.ts$/, '')
+    .split('-')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('');
+}
+
+/** Whether an export / import clause names only types (`export type { A }`, `export { type A }`). */
+function typeOnlyClause(
+  clause: ts.NamedExports | ts.NamedImports | ts.NamespaceExport | ts.NamespaceImport | undefined,
+): boolean {
+  return clause !== undefined && 'elements' in clause && clause.elements.length > 0
+    ? clause.elements.every((element) => element.isTypeOnly)
+    : false;
+}
+
+/**
+ * Exports that exist at run time: declarations with an `export` modifier
+ * (anything but interfaces and type aliases), `export { x }` and
+ * `export * from` lists that are not type-only, and `export =` / `export default`.
+ */
+function runtimeExports(file: ts.SourceFile): string[] {
+  return file.statements
+    .filter((statement) => {
+      if (ts.isExportDeclaration(statement)) {
+        return !statement.isTypeOnly && !typeOnlyClause(statement.exportClause);
+      }
+
+      return (
+        ts.isExportAssignment(statement) ||
+        (hasModifier(statement, ts.SyntaxKind.ExportKeyword) &&
+          !ts.isInterfaceDeclaration(statement) &&
+          !ts.isTypeAliasDeclaration(statement))
+      );
+    })
+    .map((statement) => ts.SyntaxKind[statement.kind]);
+}
+
+/** The relative modules a file loads at run time (type-only imports and re-exports aside). */
+function runtimeImports(file: ts.SourceFile): string[] {
+  return file.statements.flatMap((statement) => {
+    if (ts.isImportDeclaration(statement)) {
+      const clause = statement.importClause;
+      const typeOnly =
+        clause !== undefined &&
+        (clause.phaseModifier === ts.SyntaxKind.TypeKeyword ||
+          (clause.name === undefined && typeOnlyClause(clause.namedBindings)));
+
+      return typeOnly ? [] : [(statement.moduleSpecifier as ts.StringLiteral).text];
+    }
+
+    if (ts.isExportDeclaration(statement) && statement.moduleSpecifier !== undefined) {
+      return statement.isTypeOnly || typeOnlyClause(statement.exportClause)
+        ? []
+        : [(statement.moduleSpecifier as ts.StringLiteral).text];
+    }
+
+    return [];
+  });
+}
+
+/** Every cycle of runtime imports among `graph`'s modules, each once, as `a -> b -> a`. */
+function importCycles(graph: ReadonlyMap<string, readonly string[]>): string[] {
+  const cycles = new Set<string>();
+  const done = new Set<string>();
+
+  const walk = (module: string, path: string[]): void => {
+    const at = path.indexOf(module);
+
+    if (at !== -1) {
+      const cycle = path.slice(at);
+      const first = cycle.indexOf([...cycle].sort()[0] ?? '');
+      const rotated = [...cycle.slice(first), ...cycle.slice(0, first)];
+      cycles.add([...rotated, rotated[0]].join(' -> '));
+
+      return;
+    }
+
+    if (done.has(module)) {
+      return;
+    }
+
+    for (const next of graph.get(module) ?? []) {
+      walk(next, [...path, module]);
+    }
+
+    done.add(module);
+  };
+
+  for (const module of graph.keys()) {
+    walk(module, []);
+  }
+
+  return [...cycles].sort();
+}
+
+function srcImportGraph(): Map<string, string[]> {
+  return new Map(
+    sourceFiles(srcDir).map((file) => [
+      relative(root, file),
+      runtimeImports(parse(file))
+        .filter((specifier) => specifier.startsWith('.'))
+        .map((specifier) => relative(root, join(file, '..', specifier.replace(/\.js$/, '.ts')))),
+    ]),
+  );
+}
+
+/** Names exported both as a const and as a type: the shape of an enum (src/enums/). */
+function enumShapes(file: ts.SourceFile): string[] {
+  const exported = file.statements.filter((statement) => hasModifier(statement, ts.SyntaxKind.ExportKeyword));
+  const types = new Set(exported.filter(ts.isTypeAliasDeclaration).map((alias) => alias.name.text));
+
+  return exported
+    .filter(ts.isVariableStatement)
+    .flatMap((statement) => statement.declarationList.declarations)
+    .map((declaration) => declaration.name.getText(file))
+    .filter((name) => types.has(name));
+}
+
+/** Instance properties of the exported classes that are not readonly. */
+function mutableProperties(file: ts.SourceFile): string[] {
+  return file.statements.filter(ts.isClassDeclaration).flatMap((klass) => {
+    const fields = klass.members.filter(
+      (member): member is ts.PropertyDeclaration =>
+        ts.isPropertyDeclaration(member) && !hasModifier(member, ts.SyntaxKind.StaticKeyword),
+    );
+    const parameters = klass.members
+      .filter(ts.isConstructorDeclaration)
+      .flatMap((constructor) => [...constructor.parameters])
+      .filter((parameter) => ts.canHaveModifiers(parameter) && (ts.getModifiers(parameter) ?? []).length > 0);
+
+    return [...fields, ...parameters]
+      .filter((member) => !hasModifier(member, ts.SyntaxKind.ReadonlyKeyword))
+      .map((member) => `${klass.name?.text ?? '?'}.${member.name.getText(file)}`);
+  });
+}
+
+function folderFiles(folder: string): string[] {
+  return sourceFiles(join(srcDir, folder));
+}
+
 describe('architecture', () => {
   it('scans a non-empty src/ tree', () => {
     expect(sourceFiles(srcDir).length).toBeGreaterThan(0);
@@ -198,5 +349,108 @@ describe('architecture', () => {
     expect(pkg['type']).toBe('module');
     expect(pkg['main']).toBeUndefined();
     expect(pkg['exports']).toMatchObject({ '.': { types: './dist/index.d.ts', default: './dist/index.js' } });
+  });
+
+  it('contracts are interfaces', () => {
+    const files = folderFiles('contracts');
+
+    expect(files.length).toBeGreaterThan(0);
+    expect(
+      files.flatMap((file) => runtimeExports(parse(file)).map((kind) => `${relative(root, file)}: ${kind}`)),
+    ).toEqual([]);
+  });
+
+  it('the enums folder holds only enums, each named after its file', () => {
+    const files = folderFiles('enums');
+
+    expect(files.length).toBeGreaterThan(0);
+    expect(
+      files.filter((file) => {
+        const shapes = enumShapes(parse(file));
+
+        return shapes.length !== 1 || shapes[0] !== pascalName(file);
+      }),
+    ).toEqual([]);
+  });
+
+  it('enums live only in the enums folder', () => {
+    const outside = sourceFiles(srcDir).filter((file) => !file.startsWith(join(srcDir, 'enums/')));
+
+    expect(outside.filter((file) => enumShapes(parse(file)).length > 0).map((file) => relative(root, file))).toEqual(
+      [],
+    );
+  });
+
+  it('src/ has no import cycles', () => {
+    expect(srcImportGraph().size).toBeGreaterThan(0);
+    expect(importCycles(srcImportGraph())).toEqual([]);
+  });
+
+  it('the cycle check finds cycles through runtime imports only', () => {
+    const file = ts.createSourceFile(
+      'x.ts',
+      [
+        "import { a } from './a.js';",
+        "import type { B } from './b.js';",
+        "import { type C } from './c.js';",
+        "import d, { type D } from './d.js';",
+        "import './e.js';",
+        "export { f } from './f.js';",
+        "export type { G } from './g.js';",
+        "export * from './h.js';",
+      ].join('\n'),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+
+    expect(runtimeImports(file)).toEqual(['./a.js', './d.js', './e.js', './f.js', './h.js']);
+    expect(
+      importCycles(
+        new Map([
+          ['b', ['c']],
+          ['a', ['b']],
+          ['c', ['a', 'd']],
+          ['d', ['d']],
+          ['e', ['a']],
+        ]),
+      ),
+    ).toEqual(['a -> b -> c -> a', 'd -> d']);
+  });
+
+  it('events are readonly value objects', () => {
+    expect(folderFiles('events').flatMap((file) => mutableProperties(parse(file)))).toEqual([]);
+  });
+
+  it('the AST checks see what they look for', () => {
+    const file = ts.createSourceFile(
+      'x.ts',
+      [
+        'export const Foo = { A: 1 } as const;',
+        'export type Foo = (typeof Foo)[keyof typeof Foo];',
+        'export interface Bar { x: number }',
+        'export class Baz { y = 1; readonly z = 2; static w = 3; constructor(public q: number, readonly r: number, s: number) {} }',
+        'export function qux(): void {}',
+        'const hidden = 1;',
+        'export { hidden };',
+        "export * from './elsewhere.js';",
+        "export type { T } from './types.js';",
+        "export { type U } from './types.js';",
+        'export default hidden;',
+      ].join('\n'),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+
+    expect(enumShapes(file)).toEqual(['Foo']);
+    expect(runtimeExports(file)).toEqual([
+      'FirstStatement',
+      'ClassDeclaration',
+      'FunctionDeclaration',
+      'ExportDeclaration',
+      'ExportDeclaration',
+      'ExportAssignment',
+    ]);
+    expect(mutableProperties(file)).toEqual(['Baz.y', 'Baz.q']);
+    expect(pascalName('src/enums/access-resource.ts')).toBe('AccessResource');
   });
 });

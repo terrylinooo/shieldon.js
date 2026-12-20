@@ -23,6 +23,9 @@ export default tseslint.config(
       eqeqeq: ['error', 'always'],
       '@typescript-eslint/consistent-type-imports': 'error',
       '@typescript-eslint/explicit-module-boundary-types': 'error',
+      // PHP helper classes with only static methods (IpAddress::pack()) keep
+      // their shape: a class of static members.
+      '@typescript-eslint/no-extraneous-class': ['error', { allowStaticOnly: true }],
       // Enums are string-literal unions plus const objects (see PORTING.md).
       'no-restricted-syntax': [
         'error',

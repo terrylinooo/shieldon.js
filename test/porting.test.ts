@@ -1,13 +1,19 @@
 /**
  * Keeps the PORTING.md checklist honest: one row per PHP file, a TypeScript
  * target that follows the naming conventions, and the stage the stage plan
- * gives (rules in test/support/porting-plan.ts).
+ * gives (rules in test/support/porting-plan.ts); and every Pest test of a
+ * file marked done has a vitest test of the same name.
+ *
+ * The PHP tree is read from test/fixtures/php-core.json, so these checks
+ * run in CI too; with the PHP repository checked out (next to this one, or
+ * at SHIELDON_PHP_DIR) the fixture is checked against it, and
+ * SHIELDON_UPDATE_PHP_FIXTURE=1 rewrites it.
  */
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { pestDescriptions, scanPhpTree, type PhpTree } from './support/php-tree.js';
 import { kebab, stageOf, targetOf } from './support/porting-plan.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -16,6 +22,26 @@ const markdown = readFileSync(join(root, 'PORTING.md'), 'utf8');
 /** The PHP repository, when it is checked out (next to this one by default). */
 const phpRoot = resolve(root, process.env['SHIELDON_PHP_DIR'] ?? '../shieldon');
 const hasPhp = existsSync(join(phpRoot, 'src/Core/Firewall.php'));
+const fixturePath = join(root, 'test/fixtures/php-core.json');
+const fixture = JSON.parse(readFileSync(fixturePath, 'utf8')) as PhpTree;
+
+/**
+ * Pest tests whose vitest counterpart carries another name, because the
+ * PHP name describes something Node does not have. Each says where the
+ * case went.
+ */
+const RENAMED_TESTS: Readonly<Record<string, string>> = {
+  'tests/Core/Dns/SystemResolverTest.php: keeps lookup warnings away from an error handler that throws, and restores it':
+    'Node has no PHP error handler; test/dns/system-resolver.test.ts "keeps lookup failures away from the caller: a lookup that throws or rejects found nothing"',
+};
+
+/** The text of every vitest file, joined. */
+function vitestSources(): string {
+  return readdirSync(join(root, 'test'), { withFileTypes: true, recursive: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.test.ts'))
+    .map((entry) => readFileSync(join(entry.parentPath, entry.name), 'utf8'))
+    .join('\n');
+}
 
 interface Row {
   php: string;
@@ -67,13 +93,40 @@ describe('PORTING.md checklist', () => {
     expect(phpPaths.filter((path) => !/^(?:src|tests)\/Core\//.test(path))).toEqual([]);
   });
 
-  it.skipIf(!hasPhp)('has a row for every file in the PHP tree, and no other', () => {
-    const files = execFileSync('find', ['src/Core', 'tests/Core', '-type', 'f'], { cwd: phpRoot, encoding: 'utf8' })
-      .trim()
-      .split('\n')
-      .sort();
+  it('has a row for every file in the PHP tree, and no other', () => {
+    expect([...phpPaths].sort()).toEqual(fixture.files);
+  });
 
-    expect([...phpPaths].sort()).toEqual(files);
+  it.skipIf(!hasPhp)('reads the PHP tree from a current fixture', () => {
+    const tree = scanPhpTree(phpRoot);
+
+    if (process.env['SHIELDON_UPDATE_PHP_FIXTURE'] === '1') {
+      writeFileSync(fixturePath, `${JSON.stringify(tree, null, 2)}\n`);
+    }
+
+    expect(fixture).toEqual(tree);
+  });
+
+  it('ports every Pest test of a done PHP test file under its name', () => {
+    const sources = vitestSources();
+    const done = rows.filter((row) => row.status === 'done' && row.php.startsWith('tests/'));
+    const missing = done.flatMap((row) =>
+      (fixture.tests[row.php] ?? [])
+        .filter((name) => !sources.includes(name) && !sources.includes(name.replaceAll("'", "\\'")))
+        .map((name) => `${row.php}: ${name}`)
+        .filter((key) => RENAMED_TESTS[key] === undefined),
+    );
+
+    expect(done.length).toBeGreaterThan(0);
+    expect(missing).toEqual([]);
+  });
+
+  it('lists only renamed tests that exist', () => {
+    const all = new Set(
+      Object.entries(fixture.tests).flatMap(([file, names]) => names.map((name) => `${file}: ${name}`)),
+    );
+
+    expect(Object.keys(RENAMED_TESTS).filter((key) => !all.has(key))).toEqual([]);
   });
 
   it('plans a kebab-case .ts target under src/ or test/ for every file', () => {
@@ -109,6 +162,24 @@ describe('PORTING.md checklist', () => {
 });
 
 describe('porting plan rules', () => {
+  it('reads Pest test names as PHP unescapes them', () => {
+    const source = [
+      "it('plain', function () {});",
+      "it(\n    'on the next line',\n    fn () => null,\n);",
+      "test('it\\'s escaped \\\\ twice', function () {});",
+      'it("double \\"quoted\\" \\$x", function () {});',
+      "describe('a group', function () {});",
+      "$this->submit('x');",
+    ].join('\n');
+
+    expect(pestDescriptions(source)).toEqual([
+      'plain',
+      'on the next line',
+      "it's escaped \\ twice",
+      'double "quoted" $x',
+    ]);
+  });
+
   it('kebab-cases PHP names', () => {
     expect(kebab('BarBaz')).toBe('bar-baz');
     expect(kebab('AwsSigV4')).toBe('aws-sig-v4');
@@ -136,7 +207,7 @@ describe('porting plan rules', () => {
       ['src/captcha/styles/slider.ts', 5],
       ['src/storage/sql/sql-schema.ts', 2],
       ['test/inspection/rules/ip-rule.test.ts', 3],
-      ['test/fakes/fake-resolver.ts', 3],
+      ['test/fakes/fake-resolver.ts', 1],
       ['test/alerts/senders.test.ts', 6],
       ['test/plain-node-setup.test.ts', 8],
     ]);
