@@ -1,0 +1,69 @@
+{
+  "name": "shieldon",
+  "version": "0.0.0",
+  "description": "Web application firewall for Node.js, a TypeScript port of Shieldon 3.x Core.",
+  "keywords": [
+    "firewall",
+    "web-application-firewall",
+    "anti-scraping",
+    "rate-limiting",
+    "web-security",
+    "captcha",
+    "ip-blocking"
+  ],
+  "homepage": "https://github.com/terrylinooo/shieldon",
+  "bugs": {
+    "url": "https://github.com/terrylinooo/shieldon/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/terrylinooo/shieldon.git"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Terry Lin",
+    "email": "contact@terryl.in",
+    "url": "https://terryl.in"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage",
+    "check": "sh scripts/check.sh",
+    "prepack": "npm run build",
+    "prepublishOnly": "sh scripts/check.sh"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.8",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
+  }
+}
