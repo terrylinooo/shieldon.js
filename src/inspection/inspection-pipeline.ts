@@ -4,6 +4,30 @@ import { Verdict } from './verdict.js';
 import type { Visitor } from './visitor.js';
 
 /**
+ * What one stage says of a visitor: its verdict, or null to pass the
+ * visitor on. A stage that returns null or (from plain JavaScript)
+ * undefined passes.
+ *
+ * @internal Shared by InspectionPipeline, Firewall.inspectWith() and
+ *   PipelineTrial; not exported from the package root.
+ * @throws {TypeError} when the stage returns something other than a
+ *   Verdict or null, as PHP's `?Verdict` return type does.
+ */
+export async function runStage(stage: Stage, visitor: Visitor): Promise<Verdict | null> {
+  const verdict: unknown = await stage.inspect(visitor);
+
+  if (verdict instanceof Verdict) {
+    return verdict;
+  }
+
+  if (verdict !== null && verdict !== undefined) {
+    throw new TypeError(`${stage.constructor.name}.inspect() must return a Verdict or null.`);
+  }
+
+  return null;
+}
+
+/**
  * Runs stages in order until one returns a verdict.
  *
  * A visitor that passes every stage is allowed, undecided
@@ -27,14 +51,10 @@ export class InspectionPipeline {
    */
   async inspect(visitor: Visitor): Promise<Verdict> {
     for (const stage of this.stages) {
-      const verdict: unknown = await stage.inspect(visitor);
+      const verdict = await runStage(stage, visitor);
 
-      if (verdict instanceof Verdict) {
+      if (verdict !== null) {
         return verdict;
-      }
-
-      if (verdict !== null && verdict !== undefined) {
-        throw new TypeError(`${stage.constructor.name}.inspect() must return a Verdict or null.`);
       }
     }
 

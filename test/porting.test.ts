@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { pestDescriptions, scanPhpTree, type PhpTree } from './support/php-tree.js';
 import { kebab, stageOf, targetOf } from './support/porting-plan.js';
+import { vitestNames } from './support/vitest-names.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const markdown = readFileSync(join(root, 'PORTING.md'), 'utf8');
@@ -41,12 +42,13 @@ const RENAMED_TESTS: Readonly<Record<string, string>> = {
     'Node has no PSR-7; test/http/visitor-factory.test.ts "ignores spoofed headers on a request description from an untrusted client"',
 };
 
-/** The text of every vitest file, joined. */
-function vitestSources(): string {
-  return readdirSync(join(root, 'test'), { withFileTypes: true, recursive: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.test.ts'))
-    .map((entry) => readFileSync(join(entry.parentPath, entry.name), 'utf8'))
-    .join('\n');
+/** The names of every vitest test (not text in comments or other strings). */
+function vitestTestNames(): Set<string> {
+  return new Set(
+    readdirSync(join(root, 'test'), { withFileTypes: true, recursive: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.test.ts'))
+      .flatMap((entry) => vitestNames(readFileSync(join(entry.parentPath, entry.name), 'utf8'))),
+  );
 }
 
 interface Row {
@@ -114,11 +116,11 @@ describe('PORTING.md checklist', () => {
   });
 
   it('ports every Pest test of a done PHP test file under its name', () => {
-    const sources = vitestSources();
+    const names = vitestTestNames();
     const done = rows.filter((row) => row.status === 'done' && row.php.startsWith('tests/'));
     const missing = done.flatMap((row) =>
       (fixture.tests[row.php] ?? [])
-        .filter((name) => !sources.includes(name) && !sources.includes(name.replaceAll("'", "\\'")))
+        .filter((name) => !names.has(name))
         .map((name) => `${row.php}: ${name}`)
         .filter((key) => RENAMED_TESTS[key] === undefined),
     );
@@ -186,6 +188,45 @@ describe('porting plan rules', () => {
     ]);
   });
 
+  it('reads vitest test names from test calls only, not from comments or other strings', () => {
+    const source = [
+      "// it('in a comment', () => {});",
+      "const text = 'a string';",
+      "describe('a group', () => {",
+      "  it('plain', () => {});",
+      '  test("double", () => {});',
+      '  it(`template`, () => {});',
+      "  it.fails('failing', () => {});",
+      "  it.each([['a', 1]])('a table (%s)', () => {});",
+      "  it.each<[string]>([['b']])('another table %s', () => {});",
+      "  it.each([[1, 2]])('a wide table (%i, %j)', () => {});",
+      "  it.skipIf(true)('conditional', () => {});",
+      "  it.each(['x'])('keeps export() in a name (%s)', () => {});",
+      '  it(name, () => {});',
+      "  it('it\\'s escaped', () => {});",
+      "  helper('not a test');",
+      "  foo.each([])('not a test either');",
+      '});',
+    ].join('\n');
+
+    expect(vitestNames(source)).toEqual([
+      'plain',
+      'double',
+      'template',
+      'failing',
+      'a table (%s)',
+      'a table',
+      'another table %s',
+      'another table',
+      'a wide table (%i, %j)',
+      'a wide table',
+      'conditional',
+      'keeps export() in a name (%s)',
+      'keeps export() in a name',
+      "it's escaped",
+    ]);
+  });
+
   it('kebab-cases PHP names', () => {
     expect(kebab('BarBaz')).toBe('bar-baz');
     expect(kebab('AwsSigV4')).toBe('aws-sig-v4');
@@ -207,11 +248,11 @@ describe('porting plan rules', () => {
     ];
 
     expect(paths.map((path) => [targetOf(path, paths), stageOf(path, paths)])).toEqual([
-      ['src/firewall.ts', 4],
+      ['src/firewall.ts', 3],
       ['src/inspection/rules/ip-rule.ts', 2],
       ['src/captcha/fetch-form-poster.ts', 5],
       ['src/captcha/styles/slider.ts', 5],
-      ['src/storage/sql/sql-schema.ts', 3],
+      ['src/storage/sql/sql-schema.ts', 4],
       ['test/inspection/rules/ip-rule.test.ts', 2],
       ['test/fakes/fake-resolver.ts', 1],
       ['test/alerts/senders.test.ts', 6],

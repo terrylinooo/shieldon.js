@@ -6,7 +6,10 @@ import { StageDescription } from './stage-description.js';
  * can show it with a name and an explanation, and the order judge
  * (OrderJudge) can check where it stands. Optional: a plain Stage still
  * runs and shows, under its class name, but the judge knows nothing
- * about it.
+ * about it. A class name is a weak id in JavaScript: another class may
+ * carry the same one (the layout then refuses the pair), and a minifier
+ * changes it, so the stored order and switches lose the stage. A stage
+ * meant for production should describe itself.
  *
  * describe() is static on purpose: the page describes a stage that is
  * switched off without building it, so a stage that is off never runs

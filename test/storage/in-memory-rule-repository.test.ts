@@ -5,7 +5,7 @@ import { Rule } from '../../src/rules/rule.js';
 import { InMemoryRuleRepository } from '../../src/storage/in-memory-rule-repository.js';
 import { ruleRepositoryContract } from '../contracts/rule-repository-contract.js';
 
-// The PHP InMemoryStoresTest (stage 3) runs this contract with the other
+// The PHP InMemoryStoresTest (stage 4) runs this contract with the other
 // in-memory stores; the rule repository is needed by the detection stage.
 let clock: FrozenClock;
 let rules: InMemoryRuleRepository;

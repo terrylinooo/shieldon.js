@@ -1,4 +1,4 @@
-export { VERSION } from './version.js';
+export { Firewall, VERSION, type FirewallOptions } from './firewall.js';
 
 export { InvalidArgumentError, LogicError, RuntimeError, ShieldonError } from './errors.js';
 export { enumCases, enumTryFrom } from './support/enum.js';
@@ -87,7 +87,26 @@ export { InMemoryCounterStore } from './storage/in-memory-counter-store.js';
 export { InMemoryRuleRepository } from './storage/in-memory-rule-repository.js';
 
 // Components
+export { Component, type ComponentData } from './components/component.js';
+export { ComponentStage } from './components/component-stage.js';
+export { Condition, type ConditionData, type ConditionOptions } from './components/condition.js';
 export { Glob } from './components/glob.js';
+export { InvalidComponentError } from './components/invalid-component.js';
+
+// Pipeline
+export { BuiltinStages } from './pipeline/builtin-stages.js';
+export { OrderFinding } from './pipeline/order-finding.js';
+export { OrderJudge } from './pipeline/order-judge.js';
+export { PipelineEntry, type PipelineEntryOptions, type StageClass } from './pipeline/pipeline-entry.js';
+export {
+  PipelineLayout,
+  type LayoutOverrides,
+  type LayoutSettings,
+  type StoredLayout,
+} from './pipeline/pipeline-layout.js';
+export { PipelineRefusedError } from './pipeline/pipeline-refused.js';
+export { PipelineTrial, type TrialResult } from './pipeline/pipeline-trial.js';
+export { TrialStep } from './pipeline/trial-step.js';
 
 // Clock
 export { FrozenClock } from './clock/frozen-clock.js';
@@ -113,9 +132,12 @@ export {
   type ListenerEntry,
   type ListenerMap,
 } from './dispatch/event-dispatcher.js';
+export { BanEscalated } from './events/ban-escalated.js';
 export { CountersReset } from './events/counters-reset.js';
 export { ExpiredPruned } from './events/expired-pruned.js';
+export { IpBanned } from './events/ip-banned.js';
 export { SettingsUpdated } from './events/settings-updated.js';
+export { VisitorBlocked } from './events/visitor-blocked.js';
 
 // Access, auth, branding
 export { Permissions } from './access/permissions.js';

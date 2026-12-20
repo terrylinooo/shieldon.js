@@ -54,3 +54,20 @@ All notable changes to this package are documented here. The format follows
   - Storage: `InMemoryCounterStore`, `InMemoryRuleRepository`.
   - Contracts: `AppRoutes`, `RuleRepository`.
   - Errors: `LogicError`.
+- Stage 3 components, pipeline and firewall, exported from the package root:
+  - `Firewall` (and `FirewallOptions`): runs the inspection pipeline,
+    settles temporary and requested bans, and dispatches the events below.
+  - Components: `Component`, `ComponentStage`, `Condition`,
+    `InvalidComponentError` (and `ComponentData`, `ConditionData`,
+    `ConditionOptions`).
+  - Pipeline: `BuiltinStages`, `PipelineEntry`, `PipelineLayout`,
+    `OrderJudge`, `OrderFinding`, `PipelineRefusedError`, `PipelineTrial`,
+    `TrialStep` (and `StageClass`, `PipelineEntryOptions`, `StoredLayout`,
+    `LayoutOverrides`, `LayoutSettings`, `TrialResult`).
+  - Events: `IpBanned`, `BanEscalated`, `VisitorBlocked`.
+
+### Changed
+
+- `VERSION` now lives on `Firewall` (`Firewall.VERSION`, as PHP's
+  `Firewall::VERSION`); the root `VERSION` export stays as an alias, and
+  the stage 0 placeholder module `src/version.ts` is gone.

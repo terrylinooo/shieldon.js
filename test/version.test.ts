@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as entry from '../src/index.js';
-import { VERSION, isPreRelease } from '../src/version.js';
+import { Firewall, VERSION } from '../src/firewall.js';
 
 const root = new URL('../', import.meta.url);
 
@@ -10,11 +10,12 @@ describe('version', () => {
     const pkg = JSON.parse(readFileSync(new URL('package.json', root), 'utf8')) as { version: string };
 
     expect(VERSION).toBe(pkg.version);
+    expect(Firewall.VERSION).toBe(VERSION);
   });
 
   it('exports exactly the public API from the package root', () => {
     // The complete list: a new root export is a semver commitment, so each
-    // stage adds its names here on purpose. Internal helpers (isPreRelease,
+    // stage adds its names here on purpose. Internal helpers (runStage,
     // parseIp, imageSize, assertInt, ...) never appear.
     expect(entry.VERSION).toBe(VERSION);
     expect(Object.keys(entry).sort()).toEqual([
@@ -24,12 +25,17 @@ describe('version', () => {
       'AwsWafScope',
       'AzureMatchVariable',
       'AzureWafPolicyType',
+      'BanEscalated',
       'BanRequest',
       'Base32',
+      'BuiltinStages',
       'CachedResolver',
       'ChallengeOutcome',
+      'Component',
       'ComponentAction',
       'ComponentMatch',
+      'ComponentStage',
+      'Condition',
       'ConditionField',
       'ConditionOperator',
       'CookieFilter',
@@ -41,6 +47,7 @@ describe('version', () => {
       'EventDispatcher',
       'ExpiredPruned',
       'FindingSeverity',
+      'Firewall',
       'ForwardConfirmation',
       'FrequencyFilter',
       'FrozenClock',
@@ -52,10 +59,12 @@ describe('version', () => {
       'InMemoryRuleRepository',
       'InspectionPipeline',
       'InvalidArgumentError',
+      'InvalidComponentError',
       'InvalidLogoError',
       'InvalidProbePatternError',
       'InvalidTrapFileError',
       'IpAddress',
+      'IpBanned',
       'IpFamily',
       'IpRange',
       'IpRule',
@@ -65,8 +74,14 @@ describe('version', () => {
       'LogoFormat',
       'LogoProblem',
       'MultiSessionFilter',
+      'OrderFinding',
+      'OrderJudge',
       'OrderProblem',
       'Permissions',
+      'PipelineEntry',
+      'PipelineLayout',
+      'PipelineRefusedError',
+      'PipelineTrial',
       'ProbeCatalogue',
       'ProbeMatch',
       'ProbePattern',
@@ -102,6 +117,7 @@ describe('version', () => {
       'TrapGenerator',
       'TrapSet',
       'TrialOutcome',
+      'TrialStep',
       'Tripwire',
       'TrustedBot',
       'TrustedBotRule',
@@ -110,6 +126,7 @@ describe('version', () => {
       'VERSION',
       'Verdict',
       'Visitor',
+      'VisitorBlocked',
       'VisitorFactory',
       'accessResourceActions',
       'accessResourcePermission',
@@ -133,12 +150,5 @@ describe('version', () => {
       'trustedEdgeLabel',
       'trustedEdgeTrailingHops',
     ]);
-  });
-
-  it('treats 0.x and tagged versions as pre-releases', () => {
-    expect(isPreRelease()).toBe(true);
-    expect(isPreRelease('0.9.0')).toBe(true);
-    expect(isPreRelease('3.0.0-beta.1')).toBe(true);
-    expect(isPreRelease('3.0.0')).toBe(false);
   });
 });

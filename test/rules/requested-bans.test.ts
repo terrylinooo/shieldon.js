@@ -5,6 +5,8 @@ import { Action } from '../../src/enums/action.js';
 import { Reason } from '../../src/enums/reason.js';
 import { RuleType } from '../../src/enums/rule-type.js';
 import { LogicError } from '../../src/errors.js';
+import { IpBanned } from '../../src/events/ip-banned.js';
+import { Firewall } from '../../src/firewall.js';
 import { Trap } from '../../src/honeypot/trap.js';
 import { TrapSet } from '../../src/honeypot/trap-set.js';
 import { BanRequest, MAX_BAN_SECONDS } from '../../src/inspection/ban-request.js';
@@ -20,7 +22,6 @@ import { Rule } from '../../src/rules/rule.js';
 import { InMemoryCounterStore } from '../../src/storage/in-memory-counter-store.js';
 import { InMemoryRuleRepository } from '../../src/storage/in-memory-rule-repository.js';
 import { RecordingDispatcher } from '../fakes/recording-dispatcher.js';
-import { SettlingFirewall, type SettledEvent } from '../fakes/settling-firewall.js';
 
 function later(now: Date, seconds: number): Date {
   return new Date(now.getTime() + seconds * 1000);
@@ -273,15 +274,13 @@ describe('RequestedBans', () => {
     });
   });
 
-  // Through the Firewall's settle(): a stand-in until stage 4 ports
-  // Firewall and the IpBanned / VisitorBlocked events, whose names the
-  // stand-in records. The alert kind (AlertKind::fromEvent) comes in stage 6.
+  // Through the Firewall. The alert kind (AlertKind::fromEvent) comes in stage 6.
   describe('through the firewall', () => {
     let events: RecordingDispatcher;
     let traps: TrapSet;
 
-    function firewall(requested: RequestedBans | null): SettlingFirewall {
-      return new SettlingFirewall(
+    function firewall(requested: RequestedBans | null): Firewall {
+      return new Firewall(
         new InspectionPipeline([
           new IpRule({ allow: ['198.51.100.0/24'] }),
           new RuleListRule(rules, clock),
@@ -296,7 +295,7 @@ describe('RequestedBans', () => {
     }
 
     function names(): string[] {
-      return (events.events as SettledEvent[]).map((event) => event.event);
+      return events.events.map((event) => event.constructor.name);
     }
 
     beforeEach(() => {
@@ -315,6 +314,7 @@ describe('RequestedBans', () => {
       expect(verdict.visibleContext()).toStrictEqual({ retry_after: 3600 });
       expect((await rules.find('203.0.113.7'))?.reason).toBe(Reason.Honeypot);
       expect(names()).toEqual(['IpBanned', 'VisitorBlocked']);
+      expect(events.events[0]).toBeInstanceOf(IpBanned);
       expect(events.events[0]).toMatchObject({ manual: false });
 
       // Any page now: the stored ban denies it, and stores nothing more.

@@ -41,6 +41,11 @@ function characters(text: string): number {
  *
  * A stage that does not describe itself (a plain Stage) gets forClass():
  * its class name as id and name, and nothing known about what it does.
+ * A JavaScript class name is not unique the way a PHP class name is:
+ * two packages may each have a `CountryRule`, every anonymous class is
+ * "Stage", and a minifier renames classes, so a stored order or switch
+ * stops matching. PipelineLayout refuses two different classes under one
+ * id; an app stage meant for production should describe itself.
  */
 export class StageDescription {
   /**
@@ -101,7 +106,7 @@ export class StageDescription {
     Object.freeze(this);
   }
 
-  /** What is known of a plain Stage: its class name. */
+  /** What is known of a plain Stage: its class name (not unique, nor stable under a minifier; see above). */
   static forClass(className: string): StageDescription {
     return new StageDescription({ id: className, name: StageDescription.shortName(className), described: false });
   }

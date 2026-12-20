@@ -11,11 +11,11 @@ import { RuleListRule } from '../../src/inspection/rules/rule-list-rule.js';
 import { Verdict } from '../../src/inspection/verdict.js';
 import { Visitor } from '../../src/inspection/visitor.js';
 import { Escalation } from '../../src/rules/escalation.js';
+import { Firewall } from '../../src/firewall.js';
 import { Rule } from '../../src/rules/rule.js';
 import { TemporaryBans } from '../../src/rules/temporary-bans.js';
 import { InMemoryCounterStore } from '../../src/storage/in-memory-counter-store.js';
 import { InMemoryRuleRepository } from '../../src/storage/in-memory-rule-repository.js';
-import { SettlingFirewall } from '../fakes/settling-firewall.js';
 
 /** What Firewall does with a verdict: ban(), then announce() a new ban. */
 async function banAndAnnounce(bans: TemporaryBans, visitor: Visitor, verdict: Verdict): Promise<Verdict> {
@@ -133,9 +133,9 @@ describe('TemporaryBans', () => {
     );
   });
 
-  // Through the Firewall's settle() (a stand-in until stage 4 ports Firewall).
+  // Through the Firewall.
   it('keeps a visitor who tripped a filter challenged, then bans them for good when they hammer on', async () => {
-    const firewall = new SettlingFirewall(
+    const firewall = new Firewall(
       new InspectionPipeline([
         new RuleListRule(rules, clock, new Escalation({ attempts: 10, within: 5, resetAfter: 1800 })),
         new FrequencyFilter(new InMemoryCounterStore(clock), clock, { perSecond: 2 }),

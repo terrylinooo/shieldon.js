@@ -18,28 +18,14 @@ import { TrustedBotRule } from '../../src/inspection/rules/trusted-bot-rule.js';
 import { UserAgentRule } from '../../src/inspection/rules/user-agent-rule.js';
 import type { Stage } from '../../src/inspection/stage.js';
 import { StageDescription } from '../../src/inspection/stage-description.js';
+import { BuiltinStages } from '../../src/pipeline/builtin-stages.js';
 import type { Verdict } from '../../src/inspection/verdict.js';
 
 /**
- * The built-in stages, in BuiltinStages::CLASSES order. BuiltinStages
- * (stage 4) and the settings schema (stage 3) come later: until then the
- * test checks each settings prefix by its form only.
+ * The built-in stages. The settings schema (stage 4) comes later: until
+ * then the test checks each settings prefix by its form only.
  */
-const BUILTIN: readonly (DescribedStage & { readonly name: string })[] = [
-  IpRule,
-  RuleListRule,
-  TrustedBotRule,
-  HoneypotRule,
-  ProbeRule,
-  UserAgentRule,
-  HeaderRule,
-  RdnsRule,
-  FrequencyFilter,
-  CookieFilter,
-  RefererFilter,
-  MultiSessionFilter,
-  SessionLimitFilter,
-];
+const BUILTIN = BuiltinStages.CLASSES;
 
 const FILTERS: readonly DescribedStage[] = [
   FrequencyFilter,
@@ -80,6 +66,23 @@ describe('StageDescription', () => {
     const ids = BUILTIN.map((stage) => stage.describe().id);
 
     expect([...new Set(ids)]).toEqual(ids);
+    expect(BuiltinStages.isBuiltin(BuiltinStages.CLASSES[0])).toBe(true);
+    expect(BuiltinStages.isBuiltin(StageDescription)).toBe(false);
+    expect(BuiltinStages.CLASSES).toEqual([
+      IpRule,
+      RuleListRule,
+      TrustedBotRule,
+      HoneypotRule,
+      ProbeRule,
+      UserAgentRule,
+      HeaderRule,
+      RdnsRule,
+      FrequencyFilter,
+      CookieFilter,
+      RefererFilter,
+      MultiSessionFilter,
+      SessionLimitFilter,
+    ]);
   });
 
   it('describes a plain stage by its class', () => {

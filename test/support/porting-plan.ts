@@ -22,12 +22,12 @@ const FOLDER_STAGES: Readonly<Record<string, number>> = {
   Inspection: 2,
   Probes: 2,
   Honeypot: 2,
-  Logs: 3,
-  Settings: 3,
-  Storage: 3,
   Components: 3,
-  Pipeline: 4,
-  'Firewall.php': 4,
+  Pipeline: 3,
+  'Firewall.php': 3,
+  Logs: 4,
+  Settings: 4,
+  Storage: 4,
   Actions: 4,
   Events: 4,
   Captcha: 5,
@@ -42,7 +42,7 @@ const FOLDER_STAGES: Readonly<Record<string, number>> = {
  */
 const FILE_STAGES: Readonly<Record<string, number>> = {
   // Enums that import a later module.
-  'src/Core/Enums/Dialect.php': 3,
+  'src/Core/Enums/Dialect.php': 4,
   'src/Core/Enums/AlertKind.php': 6,
   // Contracts that import nothing later are ported in stage 1; the others
   // in the first stage that needs them.
@@ -53,9 +53,9 @@ const FILE_STAGES: Readonly<Record<string, number>> = {
   'src/Core/Contracts/SettingsRepository.php': 1,
   'src/Core/Contracts/RuleRepository.php': 2,
   'src/Core/Contracts/AppRoutes.php': 2,
-  'src/Core/Contracts/LogRepository.php': 3,
-  'src/Core/Contracts/SecretBox.php': 3,
-  'src/Core/Contracts/ComponentRepository.php': 3,
+  'src/Core/Contracts/LogRepository.php': 4,
+  'src/Core/Contracts/SecretBox.php': 4,
+  'src/Core/Contracts/ComponentRepository.php': 4,
   'src/Core/Contracts/AlertSender.php': 6,
   'src/Core/Contracts/AlertWriter.php': 6,
   'src/Core/Contracts/WebhookPoster.php': 6,
@@ -66,14 +66,18 @@ const FILE_STAGES: Readonly<Record<string, number>> = {
   'src/Core/Events/CountersReset.php': 1,
   'src/Core/Events/ExpiredPruned.php': 1,
   'src/Core/Events/SettingsUpdated.php': 1,
+  // The events the Firewall dispatches come with it.
+  'src/Core/Events/BanEscalated.php': 3,
+  'src/Core/Events/IpBanned.php': 3,
+  'src/Core/Events/VisitorBlocked.php': 3,
   // Challenge and edge actions and their events.
   'src/Core/Actions/ResolveChallenge.php': 5,
   'src/Core/Events/CaptchaPassed.php': 5,
   'src/Core/Actions/SyncEdge.php': 7,
   'src/Core/Actions/KeepOffEdge.php': 7,
   'src/Core/Events/EdgeSynced.php': 7,
-  // What the detection stages (stage 2) need from the storage and
-  // components stage: the in-memory stores their tests run on, and the
+  // What the detection stages (stage 2) need from the components (3) and
+  // storage (4) stages: the in-memory stores their tests run on, and the
   // helpers those import.
   'src/Core/Components/Glob.php': 2,
   'src/Core/Storage/InMemoryCounterStore.php': 2,
@@ -87,8 +91,8 @@ const FILE_STAGES: Readonly<Record<string, number>> = {
   // Tests without a single subject.
   'tests/Core/Alerts/SendersTest.php': 6,
   'tests/Core/Edge/EdgeValuesTest.php': 7,
-  'tests/Core/Storage/InMemoryStoresTest.php': 3,
-  'tests/Core/Storage/PdoStoresTest.php': 3,
+  'tests/Core/Storage/InMemoryStoresTest.php': 4,
+  'tests/Core/Storage/PdoStoresTest.php': 4,
   'tests/Core/PlainPhpAlertsTest.php': 8,
   'tests/Core/PlainPhpEdgeTest.php': 8,
   'tests/Core/PlainPhpSetupTest.php': 8,
@@ -99,9 +103,9 @@ const FILE_STAGES: Readonly<Record<string, number>> = {
   'tests/Core/Fakes/FakeResolver.php': 1,
   'tests/Core/Fakes/LogoFiles.php': 1,
   'tests/Core/Fakes/RecordingDispatcher.php': 2,
-  'tests/Core/Fakes/ReversingSecretBox.php': 3,
-  'tests/Core/Fakes/TestDatabases.php': 3,
-  'tests/Core/Fakes/Pipelines.php': 4,
+  'tests/Core/Fakes/ReversingSecretBox.php': 4,
+  'tests/Core/Fakes/TestDatabases.php': 4,
+  'tests/Core/Fakes/Pipelines.php': 3,
   'tests/Core/Fakes/FakeCaptcha.php': 5,
   'tests/Core/Fakes/FakeFormPoster.php': 5,
   'tests/Core/Fakes/FakeHttpClient.php': 6,
