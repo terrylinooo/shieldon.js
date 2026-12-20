@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AccessAction } from '../../src/enums/access-action.js';
 import { AccessResource, accessResourceActions, accessResourcePermission } from '../../src/enums/access-resource.js';
 import { Action } from '../../src/enums/action.js';
+import { AlertKind } from '../../src/enums/alert-kind.js';
 import { AwsWafScope } from '../../src/enums/aws-waf-scope.js';
 import { AzureMatchVariable } from '../../src/enums/azure-match-variable.js';
 import { AzureWafPolicyType } from '../../src/enums/azure-waf-policy-type.js';
@@ -38,6 +39,14 @@ describe('enums', () => {
   it('keep the PHP backing values, in declaration order', () => {
     expect(enumCases(AccessAction)).toEqual(['view', 'create', 'update', 'delete', 'export', 'sync', 'test']);
     expect(enumCases(Action)).toEqual(['allow', 'deny', 'challenge', 'queue']);
+    expect(enumCases(AlertKind)).toEqual([
+      'ban_escalated',
+      'temporary_ban',
+      'manual_ban',
+      'honeypot_ban',
+      'probe_ban',
+      'stage_ban',
+    ]);
     expect(enumCases(AwsWafScope)).toEqual(['REGIONAL', 'CLOUDFRONT']);
     expect(enumCases(AzureMatchVariable)).toEqual(['SocketAddr', 'RemoteAddr']);
     expect(enumCases(AzureWafPolicyType)).toEqual(['front_door', 'application_gateway']);

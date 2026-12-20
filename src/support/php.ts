@@ -37,6 +37,31 @@ export function trim(text: string, characters: string = PHP_WHITESPACE): string 
   return rtrim(ltrim(text, characters), characters);
 }
 
+/**
+ * PHP strtr() with an array of pairs: one pass over `text`, replacing at
+ * each position the longest key that starts there; empty keys are ignored
+ * and a replacement is never searched again.
+ */
+export function strtr(text: string, pairs: ReadonlyMap<string, string>): string {
+  const keys = [...pairs.keys()].filter((key) => key !== '').sort((a, b) => b.length - a.length);
+  let result = '';
+  let i = 0;
+
+  while (i < text.length) {
+    const key = keys.find((candidate) => text.startsWith(candidate, i));
+
+    if (key === undefined) {
+      result += text.charAt(i);
+      i++;
+    } else {
+      result += pairs.get(key) ?? '';
+      i += key.length;
+    }
+  }
+
+  return result;
+}
+
 /** PHP 8.2 strtolower(): ASCII letters only, whatever the locale. */
 export function asciiLower(text: string): string {
   return text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());

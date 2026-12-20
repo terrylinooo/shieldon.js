@@ -46,6 +46,8 @@ const RENAMED_TESTS: Readonly<Record<string, string>> = {
     'the scripts are string constants, not files read at run time (PORTING.md #65); test/captcha/html.test.ts "prepares each script once per process"',
   'tests/Core/Captcha/HtmlTest.php: refuses a script that is missing':
     'the scripts are compiled into the package, so none can be missing (PORTING.md #65); test/captcha/assets.test.ts checks every asset is shipped',
+  'tests/Core/Alerts/TruncateTest.php: truncates text that is not UTF-8 by bytes':
+    'a JavaScript string holds UTF-16, not bytes (PORTING.md #74); test/alerts/truncate.test.ts "truncates text that is not well-formed UTF-16 by code units"',
   "tests/Core/Captcha/SliderCaptchaTest.php: sends a photo of the site's as JPEG":
     'no JPEG encoder: photos are sent as PNG, as PHP does without JPEG in GD (PORTING.md #69); test/captcha/slider-captcha.test.ts "sends a photo as PNG when GD has no JPEG, and a drawn picture always"',
 };

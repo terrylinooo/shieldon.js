@@ -104,6 +104,27 @@ All notable changes to this package are documented here. The format follows
     `assets` folder in `files`). The drivers inline them, so nothing is
     read from disk at run time; `npm run generate:assets` rebuilds the
     inlined copies from `assets/captcha/`.
+- Stage 6 alerts, exported from the package root:
+  - `Alert` (with `details` as a read-only map), `AlertChannels` (and
+    `AlertChannelSettings`, `AlertSenderFactory`; `fromSettings()` and
+    `build()` drop a channel whose settings are malformed and report it),
+    `AlertComposer` (and `AlertComposerOptions`, `AlertMessageKey`,
+    `AlertMessages`, `PluralRule`).
+  - Throttling: `AlertThrottle` (and `AlertThrottleOptions`),
+    `ThrottleDecision`, `Suppressed`.
+  - Listeners: `SendBanAlerts` (and `SendBanAlertsOptions`;
+    `throttled()`, `unthrottled()`, `flush()` for a scheduled job) and
+    `DeferredAlerts`, which sends after the response.
+  - Senders: `SlackWebhookSender`, `DiscordWebhookSender`,
+    `TelegramBotSender` (with their payload types), over any
+    `WebhookPoster`; `FetchWebhookPoster` (and
+    `FetchWebhookPosterOptions`) over the global `fetch` or any
+    `HttpClient`, with a timeout and redirects refused.
+  - `Secret`, which keeps webhook URLs and tokens out of logs, inspection
+    and JSON; `AlertLog` (and `AlertReport`); `AlertFailedError`,
+    `InvalidAlertSettingError`.
+  - `AlertKind` and `alertKindFromEvent()`, and the `AlertSender`,
+    `AlertWriter` and `WebhookPoster` contracts.
 
 ### Changed
 

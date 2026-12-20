@@ -1,9 +1,20 @@
-/** Whether a keyed collection is a Map rather than a plain object. */
+/**
+ * Whether a keyed collection is a map rather than a plain object: a Map,
+ * or anything else that implements ReadonlyMap (such as ReadonlyMapView),
+ * told apart by its `entries()` method and iterator. A plain object has no
+ * Symbol.iterator, so one with an own "entries" key is still a record.
+ */
 export function isMap<T>(value: ReadonlyMap<string, T> | Readonly<Record<string, T>>): value is ReadonlyMap<string, T> {
-  return value instanceof Map;
+  if (value instanceof Map) {
+    return true;
+  }
+
+  const candidate = value as Partial<ReadonlyMap<string, T>>;
+
+  return typeof candidate.entries === 'function' && typeof candidate[Symbol.iterator] === 'function';
 }
 
-/** The [key, value] pairs of a Map or a plain object, in order. */
+/** The [key, value] pairs of a map or a plain object, in order. */
 export function entriesOf<T>(
   value: ReadonlyMap<string, T> | Readonly<Record<string, T>>,
 ): Iterable<readonly [string, T]> {

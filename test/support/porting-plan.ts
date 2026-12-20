@@ -31,7 +31,9 @@ const FOLDER_STAGES: Readonly<Record<string, number>> = {
   Captcha: 5,
   Alerts: 6,
   // Settings import Captcha (5) and Alerts\Secret (6); the actions and
-  // the events they dispatch need Settings.
+  // the events they dispatch need Settings. Stage 6 is ported in two
+  // parts (PORTING.md): (a) the alerts, (b) settings, actions and their
+  // events, SecretBox and ComponentRepository, before stage 7.
   Settings: 6,
   Actions: 6,
   Events: 6,

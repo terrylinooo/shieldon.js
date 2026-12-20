@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { AlertThrottle } from '../../src/alerts/alert-throttle.js';
 import type { FrozenClock } from '../../src/clock/frozen-clock.js';
 import type { CounterStore } from '../../src/contracts/counter-store.js';
+import { AlertKind } from '../../src/enums/alert-kind.js';
 import { InvalidArgumentError } from '../../src/errors.js';
 
 export interface CounterStoreFixture {
@@ -12,8 +14,7 @@ export interface CounterStoreFixture {
  * The tests every CounterStore passes (PHP counterStoreContract()).
  *
  * `fixture` gives the store under test and the clock it reads, set up
- * afresh before each test by the caller. The AlertThrottle case comes with
- * AlertThrottle in stage 6.
+ * afresh before each test by the caller.
  */
 export function counterStoreContract(fixture: () => CounterStoreFixture): void {
   describe('CounterStore contract', () => {
@@ -134,6 +135,31 @@ export function counterStoreContract(fixture: () => CounterStoreFixture): void {
       expect(await store.touch('p', 'bob', 60)).toBe(1);
       expect(await store.touch('p', 'alice', 60)).toBe(2);
       expect(await store.touch('other', 'dave', 60)).toBe(2);
+    });
+
+    // AlertThrottle's guarantees rest on increment() counting from 1 on
+    // this store: one first alert per window, each summary claimed once.
+    it('backs AlertThrottle: one first alert per window, one summary', async () => {
+      const { store, clock } = fixture();
+      const worker = new AlertThrottle(store, clock, { window: 600 });
+      const other = new AlertThrottle(store, clock, { window: 600 });
+
+      expect((await worker.hit(AlertKind.BanEscalated)).send).toBe(true);
+      expect((await other.hit(AlertKind.BanEscalated)).send).toBe(false);
+      expect((await worker.hit(AlertKind.BanEscalated)).send).toBe(false);
+      expect(await other.due([AlertKind.BanEscalated])).toEqual([]);
+
+      clock.advance(600);
+      const due = await other.due([AlertKind.BanEscalated, AlertKind.TemporaryBan]);
+
+      expect(due.map((summary) => [summary.kind, summary.count])).toEqual([[AlertKind.BanEscalated, 2]]);
+      expect(await worker.due([AlertKind.BanEscalated])).toEqual([]);
+
+      const next = await worker.hit(AlertKind.BanEscalated);
+
+      expect(next.send).toBe(true);
+      expect(next.summary).toBeNull();
+      expect((await other.hit(AlertKind.BanEscalated)).send).toBe(false);
     });
 
     it('forgets a pool with a long name', async () => {

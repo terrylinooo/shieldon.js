@@ -5,6 +5,8 @@ export { enumCases, enumTryFrom } from './support/enum.js';
 
 // Contracts
 export type { Cache } from './contracts/cache.js';
+export type { AlertSender } from './contracts/alert-sender.js';
+export type { AlertWriter } from './contracts/alert-writer.js';
 export type { AppRoutes } from './contracts/app-routes.js';
 export type { Clock } from './contracts/clock.js';
 export type { CounterStore } from './contracts/counter-store.js';
@@ -15,6 +17,7 @@ export type { HttpClient } from './contracts/http-client.js';
 export type { LogRepository } from './contracts/log-repository.js';
 export type { RuleRepository } from './contracts/rule-repository.js';
 export type { SettingsRepository } from './contracts/settings-repository.js';
+export type { WebhookPoster } from './contracts/webhook-poster.js';
 
 // Net
 export { Hostname } from './net/hostname.js';
@@ -151,6 +154,30 @@ export { ReCaptchaV3, type ReCaptchaV3Options } from './captcha/re-captcha-v3.js
 export { SliderCaptcha, type SliderCaptchaOptions } from './captcha/slider-captcha.js';
 export { Turnstile } from './captcha/turnstile.js';
 
+// Alerts
+export { Alert } from './alerts/alert.js';
+export { AlertChannels, type AlertChannelSettings, type AlertSenderFactory } from './alerts/alert-channels.js';
+export {
+  AlertComposer,
+  type AlertComposerOptions,
+  type AlertMessageKey,
+  type AlertMessages,
+  type PluralRule,
+} from './alerts/alert-composer.js';
+export { AlertFailedError } from './alerts/alert-failed.js';
+export { AlertLog, type AlertReport } from './alerts/alert-log.js';
+export { AlertThrottle, type AlertThrottleOptions } from './alerts/alert-throttle.js';
+export { DeferredAlerts } from './alerts/deferred-alerts.js';
+export { DiscordWebhookSender, type DiscordPayload } from './alerts/discord-webhook-sender.js';
+export { FetchWebhookPoster, type FetchWebhookPosterOptions } from './alerts/fetch-webhook-poster.js';
+export { InvalidAlertSettingError } from './alerts/invalid-alert-setting.js';
+export { Secret } from './alerts/secret.js';
+export { SendBanAlerts, type SendBanAlertsOptions } from './alerts/send-ban-alerts.js';
+export { SlackWebhookSender, type SlackBlock, type SlackPayload } from './alerts/slack-webhook-sender.js';
+export { Suppressed } from './alerts/suppressed.js';
+export { TelegramBotSender, type TelegramPayload } from './alerts/telegram-bot-sender.js';
+export { ThrottleDecision } from './alerts/throttle-decision.js';
+
 // Actions
 export { ResolveChallenge } from './actions/resolve-challenge.js';
 
@@ -197,6 +224,7 @@ export { Logo } from './branding/logo.js';
 // Enums
 export { AccessAction } from './enums/access-action.js';
 export { AccessResource, accessResourceActions, accessResourcePermission } from './enums/access-resource.js';
+export { AlertKind, alertKindFromEvent } from './enums/alert-kind.js';
 export { Action } from './enums/action.js';
 export { AwsWafScope } from './enums/aws-waf-scope.js';
 export { AzureMatchVariable } from './enums/azure-match-variable.js';
