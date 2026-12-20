@@ -19,12 +19,12 @@ const FOLDER_STAGES: Readonly<Record<string, number>> = {
   Branding: 1,
   Http: 2,
   Rules: 2,
-  Logs: 2,
-  Settings: 2,
-  Storage: 2,
-  Inspection: 3,
-  Probes: 3,
-  Honeypot: 3,
+  Inspection: 2,
+  Probes: 2,
+  Honeypot: 2,
+  Logs: 3,
+  Settings: 3,
+  Storage: 3,
   Components: 3,
   Pipeline: 4,
   'Firewall.php': 4,
@@ -41,10 +41,8 @@ const FOLDER_STAGES: Readonly<Record<string, number>> = {
  * feature (or import a later module), or are needed earlier.
  */
 const FILE_STAGES: Readonly<Record<string, number>> = {
-  // Needed by the stored rules and logs (stage 2), with Http/RequestPath.
-  'src/Core/Inspection/Visitor.php': 2,
   // Enums that import a later module.
-  'src/Core/Enums/Dialect.php': 2,
+  'src/Core/Enums/Dialect.php': 3,
   'src/Core/Enums/AlertKind.php': 6,
   // Contracts that import nothing later are ported in stage 1; the others
   // in the first stage that needs them.
@@ -53,10 +51,10 @@ const FILE_STAGES: Readonly<Record<string, number>> = {
   'src/Core/Contracts/FormPoster.php': 1,
   'src/Core/Contracts/HostnameResolver.php': 1,
   'src/Core/Contracts/SettingsRepository.php': 1,
-  'src/Core/Contracts/LogRepository.php': 2,
   'src/Core/Contracts/RuleRepository.php': 2,
-  'src/Core/Contracts/SecretBox.php': 2,
-  'src/Core/Contracts/AppRoutes.php': 3,
+  'src/Core/Contracts/AppRoutes.php': 2,
+  'src/Core/Contracts/LogRepository.php': 3,
+  'src/Core/Contracts/SecretBox.php': 3,
   'src/Core/Contracts/ComponentRepository.php': 3,
   'src/Core/Contracts/AlertSender.php': 6,
   'src/Core/Contracts/AlertWriter.php': 6,
@@ -74,6 +72,14 @@ const FILE_STAGES: Readonly<Record<string, number>> = {
   'src/Core/Actions/SyncEdge.php': 7,
   'src/Core/Actions/KeepOffEdge.php': 7,
   'src/Core/Events/EdgeSynced.php': 7,
+  // What the detection stages (stage 2) need from the storage and
+  // components stage: the in-memory stores their tests run on, and the
+  // helpers those import.
+  'src/Core/Components/Glob.php': 2,
+  'src/Core/Storage/InMemoryCounterStore.php': 2,
+  'src/Core/Storage/InMemoryRuleRepository.php': 2,
+  'src/Core/Storage/Paging.php': 2,
+  'src/Core/Storage/Pool.php': 2,
   // Edge state stores.
   'src/Core/Storage/EdgeStateValues.php': 7,
   'src/Core/Storage/InMemoryEdgeStateRepository.php': 7,
@@ -81,8 +87,8 @@ const FILE_STAGES: Readonly<Record<string, number>> = {
   // Tests without a single subject.
   'tests/Core/Alerts/SendersTest.php': 6,
   'tests/Core/Edge/EdgeValuesTest.php': 7,
-  'tests/Core/Storage/InMemoryStoresTest.php': 2,
-  'tests/Core/Storage/PdoStoresTest.php': 2,
+  'tests/Core/Storage/InMemoryStoresTest.php': 3,
+  'tests/Core/Storage/PdoStoresTest.php': 3,
   'tests/Core/PlainPhpAlertsTest.php': 8,
   'tests/Core/PlainPhpEdgeTest.php': 8,
   'tests/Core/PlainPhpSetupTest.php': 8,
@@ -93,8 +99,8 @@ const FILE_STAGES: Readonly<Record<string, number>> = {
   'tests/Core/Fakes/FakeResolver.php': 1,
   'tests/Core/Fakes/LogoFiles.php': 1,
   'tests/Core/Fakes/RecordingDispatcher.php': 2,
-  'tests/Core/Fakes/ReversingSecretBox.php': 2,
-  'tests/Core/Fakes/TestDatabases.php': 2,
+  'tests/Core/Fakes/ReversingSecretBox.php': 3,
+  'tests/Core/Fakes/TestDatabases.php': 3,
   'tests/Core/Fakes/Pipelines.php': 4,
   'tests/Core/Fakes/FakeCaptcha.php': 5,
   'tests/Core/Fakes/FakeFormPoster.php': 5,

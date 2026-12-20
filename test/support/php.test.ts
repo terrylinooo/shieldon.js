@@ -5,6 +5,10 @@ import {
   asciiUpper,
   assertInt,
   debugType,
+  isPhpArray,
+  phpGet,
+  phpList,
+  phpValues,
   ltrim,
   rawUrlEncode,
   rtrim,
@@ -76,5 +80,35 @@ describe('crypto helpers', () => {
     expect(safeEqual('secret', 'secret')).toBe(true);
     expect(safeEqual('secret', 'secreT')).toBe(false);
     expect(safeEqual('secret', 'secrets')).toBe(false);
+  });
+});
+
+describe('PHP array helpers', () => {
+  it('takes arrays and plain objects as PHP arrays, and nothing else', () => {
+    expect(isPhpArray([])).toBe(true);
+    expect(isPhpArray({ a: 1 })).toBe(true);
+    expect(isPhpArray(Object.create(null))).toBe(true);
+    expect(isPhpArray(null)).toBe(false);
+    expect(isPhpArray('a')).toBe(false);
+    expect(isPhpArray(new Map())).toBe(false);
+    expect(isPhpArray(new Date())).toBe(false);
+  });
+
+  it('reads values and keys of a PHP array, or nothing of another value', () => {
+    expect(phpValues(['a', 'b'])).toEqual(['a', 'b']);
+    expect(phpValues({ x: 1 })).toEqual([1]);
+    expect(phpValues('a')).toEqual([]);
+    expect(phpGet({ x: 1 }, 'x')).toBe(1);
+    expect(phpGet(['a'], '0')).toBe('a');
+    expect(phpGet({ x: 1 }, 'toString')).toBeUndefined();
+    expect(phpGet(null, 'x')).toBeUndefined();
+  });
+
+  it('tells a list from other values', () => {
+    expect(phpList(['a'])).toEqual(['a']);
+    expect(phpList({ 0: 'a', 1: 'b' })).toEqual(['a', 'b']);
+    expect(phpList({})).toEqual([]);
+    expect(phpList({ 1: 'a' })).toBeNull();
+    expect(phpList('a')).toBeNull();
   });
 });

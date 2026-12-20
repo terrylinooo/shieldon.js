@@ -111,3 +111,108 @@ export function assertInt(value: number, name: string): void {
     throw new TypeError(`${name} must be an integer, ${String(value)} given.`);
   }
 }
+
+/** Keeps a leading BOM: rawurldecode() returns its bytes, it does not strip them. */
+const UTF8 = new TextDecoder('utf-8', { ignoreBOM: true });
+
+/**
+ * PHP rawurldecode(): every `%XX` (two hex digits) becomes its byte, and
+ * anything else (a lone "%", "+") stays. The bytes are read back as
+ * UTF-8; a sequence that is not UTF-8 becomes U+FFFD, since a JavaScript
+ * string cannot hold raw bytes.
+ */
+export function rawUrlDecode(text: string): string {
+  if (!text.includes('%')) {
+    return text;
+  }
+
+  const source = new TextEncoder().encode(text);
+  const bytes = new Uint8Array(source.length);
+  let length = 0;
+
+  for (let i = 0; i < source.length; i++) {
+    const byte = source[i] ?? 0;
+    const hex = byte === 0x25 ? String.fromCharCode(source[i + 1] ?? 0, source[i + 2] ?? 0) : '';
+
+    if (/^[0-9A-Fa-f]{2}$/.test(hex)) {
+      bytes[length++] = Number.parseInt(hex, 16);
+      i += 2;
+    } else {
+      bytes[length++] = byte;
+    }
+  }
+
+  return UTF8.decode(bytes.subarray(0, length));
+}
+
+/** PHP 8.2 stripos() !== false: whether `needle` is in `haystack`, ASCII letters compared without case. */
+export function containsIgnoringCase(haystack: string, needle: string): boolean {
+  return asciiLower(haystack).includes(asciiLower(needle));
+}
+
+/** PHP strcspn() as substr()'s length: the text before the first of `characters`. */
+export function beforeAny(text: string, characters: string): string {
+  let end = 0;
+
+  while (end < text.length && !characters.includes(text.charAt(end))) {
+    end++;
+  }
+
+  return text.slice(0, end);
+}
+
+/** PHP strlen(): the length in bytes of the UTF-8 text. */
+export function byteLength(text: string): number {
+  return Buffer.byteLength(text, 'utf8');
+}
+
+/**
+ * Whether a value is what PHP would decode a JSON array or object into
+ * (an `array`): a JavaScript array or a plain object.
+ */
+export function isPhpArray(value: unknown): value is Readonly<Record<string, unknown>> | readonly unknown[] {
+  if (Array.isArray(value)) {
+    return true;
+  }
+
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  const prototype: unknown = Object.getPrototypeOf(value);
+
+  return prototype === Object.prototype || prototype === null;
+}
+
+/** The values of a PHP array (a JavaScript array or plain object), or none for anything else. */
+export function phpValues(value: unknown): readonly unknown[] {
+  if (Array.isArray(value)) {
+    return value as unknown[];
+  }
+
+  return isPhpArray(value) ? Object.values(value) : [];
+}
+
+/** `$value[$key] ?? null` on a PHP array: an own key of an object or an array, or undefined. */
+export function phpGet(value: unknown, key: string): unknown {
+  return isPhpArray(value) && Object.hasOwn(value, key) ? (value as Readonly<Record<string, unknown>>)[key] : undefined;
+}
+
+/**
+ * The values of a PHP list (array_is_list()) as JSON decodes one: a
+ * JavaScript array, or an object whose keys are "0", "1", ... in order
+ * (an empty object included); null for anything else.
+ */
+export function phpList(value: unknown): readonly unknown[] | null {
+  if (Array.isArray(value)) {
+    return value as unknown[];
+  }
+
+  if (!isPhpArray(value)) {
+    return null;
+  }
+
+  const keys = Object.keys(value);
+
+  return keys.every((key, index) => key === String(index)) ? Object.values(value) : null;
+}

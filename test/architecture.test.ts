@@ -258,6 +258,17 @@ function folderFiles(folder: string): string[] {
   return sourceFiles(join(srcDir, folder));
 }
 
+/** A focused, skipped or todo test (only / skip / todo after it, test, describe or a chain of modifiers); skipIf and runIf pass. */
+const PARKED_TEST = /\b(?:it|test|describe|suite|bench)(?:\.\w+)*\.(?:only|skip|todo)\b/;
+
+function parkedTests(): string[] {
+  return sourceFiles(join(root, 'test')).flatMap((file) =>
+    readFileSync(file, 'utf8')
+      .split('\n')
+      .flatMap((line, index) => (PARKED_TEST.test(line) ? [`${relative(root, file)}:${String(index + 1)}`] : [])),
+  );
+}
+
 describe('architecture', () => {
   it('scans a non-empty src/ tree', () => {
     expect(sourceFiles(srcDir).length).toBeGreaterThan(0);
@@ -329,6 +340,20 @@ describe('architecture', () => {
 
   it('core imports only relative modules and node: builtins', () => {
     expect(violations()).toEqual([]);
+  });
+
+  it('commits no focused, skipped or todo test, so every ported case runs', () => {
+    const dot = '.';
+
+    for (const parked of ['it', 'describe', 'test', 'describe.sequential', 'test.concurrent'].flatMap((base) =>
+      ['only', 'skip', 'todo'].map((mode) => `${base}${dot}${mode}('x', () => {});`),
+    )) {
+      expect(PARKED_TEST.test(parked)).toBe(true);
+    }
+
+    expect(PARKED_TEST.test(`it${dot}skipIf(true)('x', () => {});`)).toBe(false);
+    expect(PARKED_TEST.test(`it${dot}runIf(true)('x', () => {});`)).toBe(false);
+    expect(parkedTests()).toEqual([]);
   });
 
   it('has no runtime dependencies', () => {

@@ -1,15 +1,17 @@
 export { VERSION } from './version.js';
 
-export { InvalidArgumentError, RuntimeError, ShieldonError } from './errors.js';
+export { InvalidArgumentError, LogicError, RuntimeError, ShieldonError } from './errors.js';
 export { enumCases, enumTryFrom } from './support/enum.js';
 
 // Contracts
 export type { Cache } from './contracts/cache.js';
+export type { AppRoutes } from './contracts/app-routes.js';
 export type { Clock } from './contracts/clock.js';
 export type { CounterStore } from './contracts/counter-store.js';
 export type { EventDispatcherInterface, StoppableEvent } from './contracts/event-dispatcher.js';
 export type { FormPoster } from './contracts/form-poster.js';
 export type { HostnameResolver } from './contracts/hostname-resolver.js';
+export type { RuleRepository } from './contracts/rule-repository.js';
 export type { SettingsRepository } from './contracts/settings-repository.js';
 
 // Net
@@ -17,6 +19,75 @@ export { Hostname } from './net/hostname.js';
 export { IpAddress } from './net/ip-address.js';
 export { IpRange } from './net/ip-range.js';
 export { IpSet } from './net/ip-set.js';
+
+// HTTP
+export { EdgeRanges, type EdgeRangesData, type ShippedRanges } from './http/edge-ranges.js';
+export { ProxyRanges, type ProxyRangesOptions } from './http/proxy-ranges.js';
+export { RequestPath } from './http/request-path.js';
+export {
+  VisitorFactory,
+  type ForEdgeOptions,
+  type HeaderValue,
+  type RequestDescription,
+  type VisitorFactoryOptions,
+} from './http/visitor-factory.js';
+
+// Inspection
+export { BanRequest } from './inspection/ban-request.js';
+export { describeStage, describedStageOf, type DescribedStage } from './inspection/described-stage.js';
+export { InspectionPipeline } from './inspection/inspection-pipeline.js';
+export { isResettable, type Resettable } from './inspection/resettable.js';
+export type { Stage } from './inspection/stage.js';
+export {
+  StageDescription,
+  type StageDescriptionOptions,
+  type StageTranslation,
+} from './inspection/stage-description.js';
+export { Tripwire, type TripwireOptions } from './inspection/tripwire.js';
+export { Verdict, type DenyOptions, type VerdictContext, type VerdictOptions } from './inspection/verdict.js';
+export { Visitor, type HeaderInput, type VisitorOptions } from './inspection/visitor.js';
+export { CookieFilter, type CookieFilterOptions } from './inspection/filters/cookie-filter.js';
+export { FrequencyFilter, type FrequencyFilterOptions } from './inspection/filters/frequency-filter.js';
+export { MultiSessionFilter, type MultiSessionFilterOptions } from './inspection/filters/multi-session-filter.js';
+export { RefererFilter, type RefererFilterOptions } from './inspection/filters/referer-filter.js';
+export { SessionLimitFilter, type SessionLimitFilterOptions } from './inspection/filters/session-limit-filter.js';
+export { HeaderRule, type HeaderRuleOptions } from './inspection/rules/header-rule.js';
+export { HoneypotRule, type HoneypotRuleOptions } from './inspection/rules/honeypot-rule.js';
+export { IpRule, type IpRuleOptions } from './inspection/rules/ip-rule.js';
+export { ProbeRule, type ProbeRuleOptions } from './inspection/rules/probe-rule.js';
+export { RdnsRule, type RdnsRuleOptions } from './inspection/rules/rdns-rule.js';
+export { RuleListRule } from './inspection/rules/rule-list-rule.js';
+export { TrustedBot } from './inspection/rules/trusted-bot.js';
+export { TrustedBotRule, type TrustedBotRuleOptions } from './inspection/rules/trusted-bot-rule.js';
+export { UserAgentRule, type UserAgentRuleOptions } from './inspection/rules/user-agent-rule.js';
+
+// Rules
+export { Escalation, type EscalationOptions } from './rules/escalation.js';
+export { RequestedBans, type RequestedBansOptions } from './rules/requested-bans.js';
+export { Rule } from './rules/rule.js';
+export { TemporaryBans } from './rules/temporary-bans.js';
+
+// Probes
+export { DefaultCatalogue } from './probes/default-catalogue.js';
+export { InvalidProbePatternError } from './probes/invalid-probe-pattern.js';
+export { ProbeCatalogue, type ProbeGroups } from './probes/probe-catalogue.js';
+export { ProbeMatch } from './probes/probe-match.js';
+export { ProbePattern } from './probes/probe-pattern.js';
+export { StaticAppRoutes } from './probes/static-app-routes.js';
+
+// Honeypot
+export { InvalidTrapFileError } from './honeypot/invalid-trap-file.js';
+export { Trap, type TrapData } from './honeypot/trap.js';
+export { TrapFile } from './honeypot/trap-file.js';
+export { TrapGenerator, cryptoRandomizer, type GenerateOptions, type Randomizer } from './honeypot/trap-generator.js';
+export { TrapSet } from './honeypot/trap-set.js';
+
+// Storage
+export { InMemoryCounterStore } from './storage/in-memory-counter-store.js';
+export { InMemoryRuleRepository } from './storage/in-memory-rule-repository.js';
+
+// Components
+export { Glob } from './components/glob.js';
 
 // Clock
 export { FrozenClock } from './clock/frozen-clock.js';

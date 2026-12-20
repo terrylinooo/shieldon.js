@@ -4,6 +4,8 @@ export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
     environment: 'node',
+    // A committed it.only would silently drop every other case.
+    allowOnly: false,
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],

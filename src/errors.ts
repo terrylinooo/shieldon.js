@@ -21,3 +21,6 @@ export class InvalidArgumentError extends ShieldonError {}
 
 /** A failure only known at run time, such as a broken file (PHP `RuntimeException`). */
 export class RuntimeError extends ShieldonError {}
+
+/** A bug in the calling code, such as a ban on a verdict that is not a deny (PHP `LogicException`). */
+export class LogicError extends ShieldonError {}

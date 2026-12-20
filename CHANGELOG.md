@@ -31,3 +31,26 @@ All notable changes to this package are documented here. The format follows
   - Every PHP enum of Core except `Dialect` and `AlertKind`, as const
     objects with string-literal types, plus `enumCases()` / `enumTryFrom()`.
   - Errors: `ShieldonError`, `InvalidArgumentError`, `RuntimeError`.
+- Stage 2 detection, exported from the package root:
+  - Http: `VisitorFactory` (builds a `Visitor` from a plain request
+    description: method, path, headers, remote address, cookies; trusted
+    proxies and edges), `EdgeRanges` with the shipped AWS, Azure,
+    Cloudflare and Google ranges, `ProxyRanges`, `RequestPath`.
+  - Inspection: `Visitor`, `Verdict`, `InspectionPipeline`, `Tripwire`,
+    `BanRequest`, `StageDescription`, `describeStage()` /
+    `describedStageOf()`, `isResettable()` and the `Stage`,
+    `DescribedStage` and `Resettable` contracts.
+  - Rules: `IpRule`, `RuleListRule`, `TrustedBot`, `TrustedBotRule`,
+    `HoneypotRule`, `ProbeRule`, `UserAgentRule`, `HeaderRule`, `RdnsRule`.
+  - Filters: `FrequencyFilter`, `CookieFilter`, `RefererFilter`,
+    `MultiSessionFilter`, `SessionLimitFilter`.
+  - Stored rules and bans: `Rule`, `Escalation`, `TemporaryBans`,
+    `RequestedBans`.
+  - Probes: `ProbeCatalogue`, `DefaultCatalogue`, `ProbePattern`,
+    `ProbeMatch`, `StaticAppRoutes`, `InvalidProbePatternError`.
+  - Honeypot: `Trap`, `TrapSet`, `TrapFile`, `TrapGenerator` (with
+    `cryptoRandomizer`), `InvalidTrapFileError`.
+  - Components: `Glob`.
+  - Storage: `InMemoryCounterStore`, `InMemoryRuleRepository`.
+  - Contracts: `AppRoutes`, `RuleRepository`.
+  - Errors: `LogicError`.
