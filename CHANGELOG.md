@@ -4,7 +4,10 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.0] - Unreleased
+
+The first release: the port of Shieldon 3.x Core, with a middleware for
+`node:http` and connect / Express.
 
 ### Added
 
@@ -125,6 +128,29 @@ All notable changes to this package are documented here. The format follows
     `InvalidAlertSettingError`.
   - `AlertKind` and `alertKindFromEvent()`, and the `AlertSender`,
     `AlertWriter` and `WebhookPoster` contracts.
+
+- Stage 7 edge firewalls, exported from the package root: `EdgeSync`,
+  `DesiredBlocklist`, `EdgeSafety`, `EdgeProviders` and the Cloudflare IP
+  list, AWS WAF IP set, Google Cloud Armor address group and Azure WAF
+  policy drivers over `FetchEdgeHttp` (no cloud SDK), with the sync
+  records and their `EdgeStateRepository`.
+- Stage 8 settings, actions and middleware, exported from the package root:
+  - Settings: `Setting`, `SettingsSchema` (`defaults()`, `with()`,
+    `EDGE_PROVIDERS`), `Settings` (`resolve()`, typed getters, `secret()`
+    through a `SecretBox`), `InvalidSettingError`, `UnreadableSecretError`,
+    and the `SecretBox` and `ComponentRepository` contracts.
+  - Actions: `BanIp`, `UnbanIp`, `AllowIp`, `RevokeAllow`,
+    `ResetCounters`, `PruneExpired`, `UpdateSettings`, `ArrangePipeline`,
+    `KeepOffEdge`, and the `IpAllowed`, `IpUnbanned` and `AllowRevoked`
+    events.
+  - Middleware: `shieldonHandler()` for `node:http`,
+    `shieldonMiddleware()` for connect / Express and `Shield` for any
+    framework on Node's request and response: the rejection, CAPTCHA and
+    queue pages (or JSON), the challenge form route with a safe return
+    path and a per-client rate limit (`challengeLimit`, 10 posts a minute
+    by default), `verdictOf()`, and `PAGE_TEXTS` for translations.
+  - The README and the documentation under `docs/`, with recipes for
+    Express, Fastify, Koa, Hono, NestJS and Next.js.
 
 ### Changed
 

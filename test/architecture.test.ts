@@ -258,6 +258,97 @@ function folderFiles(folder: string): string[] {
   return sourceFiles(join(srcDir, folder));
 }
 
+/** Node's HTTP modules: only the middleware, the layer over Node's server, may load them. */
+const HTTP_MODULES = new Set(['node:http', 'node:https', 'node:http2', 'http', 'https', 'http2']);
+
+/**
+ * Why `file` (relative to src/) may not import `specifier`, or null: only
+ * src/middleware/ loads Node's HTTP modules, and only it and the package
+ * entry (src/index.ts) load src/middleware/, so the core and the actions
+ * stay free of any server (ArchTest: actions depend only on core).
+ */
+function layerViolation(file: string, specifier: string): string | null {
+  const inMiddleware = file.startsWith('middleware/');
+
+  if (HTTP_MODULES.has(specifier)) {
+    return inMiddleware ? null : 'HTTP module outside src/middleware/';
+  }
+
+  const target = specifier.startsWith('.') ? join('/', file, '..', specifier).slice(1) : '';
+
+  return target.startsWith('middleware/') && !inMiddleware && file !== 'index.ts'
+    ? 'src/middleware/ imported from outside it'
+    : null;
+}
+
+function layerViolations(): string[] {
+  return sourceFiles(srcDir).flatMap((file) => {
+    const name = relative(srcDir, file);
+
+    return importsOf(readFileSync(file, 'utf8')).flatMap((specifier) => {
+      const why = layerViolation(name, specifier);
+
+      return why === null ? [] : [`src/${name}: "${specifier}" (${why})`];
+    });
+  });
+}
+
+/** Debugging leftovers: console.* calls and debugger statements. */
+function leftovers(file: ts.SourceFile): string[] {
+  const found: string[] = [];
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isDebuggerStatement(node)) {
+      found.push('debugger');
+    } else if (
+      ts.isPropertyAccessExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'console'
+    ) {
+      found.push(`console.${node.name.text}`);
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(file);
+
+  return found;
+}
+
+/**
+ * Why an action file breaks ArchTest's "actions are final invokable
+ * classes" (here: one exported class, named after its file, with a
+ * public run() method), or null.
+ */
+function actionShape(file: ts.SourceFile): string | null {
+  const classes = file.statements
+    .filter(ts.isClassDeclaration)
+    .filter((klass) => hasModifier(klass, ts.SyntaxKind.ExportKeyword));
+
+  if (classes.length !== 1) {
+    return `${String(classes.length)} exported classes`;
+  }
+
+  const [klass] = classes;
+  const name = klass?.name?.text ?? '';
+
+  if (name !== pascalName(file.fileName)) {
+    return `class ${name} not named after its file`;
+  }
+
+  const run = klass?.members.find(
+    (member) =>
+      ts.isMethodDeclaration(member) &&
+      member.name.getText(file) === 'run' &&
+      !hasModifier(member, ts.SyntaxKind.PrivateKeyword) &&
+      !hasModifier(member, ts.SyntaxKind.ProtectedKeyword) &&
+      !hasModifier(member, ts.SyntaxKind.StaticKeyword),
+  );
+
+  return run === undefined ? `${name} has no public run()` : null;
+}
+
 /** A focused, skipped or todo test (only / skip / todo after it, test, describe or a chain of modifiers); skipIf and runIf pass. */
 const PARKED_TEST = /\b(?:it|test|describe|suite|bench)(?:\.\w+)*\.(?:only|skip|todo)\b/;
 
@@ -440,6 +531,75 @@ describe('architecture', () => {
         ]),
       ),
     ).toEqual(['a -> b -> c -> a', 'd -> d']);
+  });
+
+  it('only src/middleware/ loads the HTTP modules, and only it and the entry load src/middleware/', () => {
+    expect(layerViolations()).toEqual([]);
+  });
+
+  it('the layer check sees HTTP modules and the middleware from outside', () => {
+    expect(layerViolation('actions/ban-ip.ts', 'node:http')).toBe('HTTP module outside src/middleware/');
+    expect(layerViolation('firewall.ts', 'https')).toBe('HTTP module outside src/middleware/');
+    expect(layerViolation('actions/ban-ip.ts', '../middleware/shield.js')).toBe(
+      'src/middleware/ imported from outside it',
+    );
+    expect(layerViolation('captcha/raster/png.ts', '../../middleware/pages.js')).toBe(
+      'src/middleware/ imported from outside it',
+    );
+    expect(layerViolation('middleware/shield.ts', 'node:http')).toBeNull();
+    expect(layerViolation('middleware/shield.ts', './pages.js')).toBeNull();
+    expect(layerViolation('index.ts', './middleware/shield.js')).toBeNull();
+    expect(layerViolation('actions/ban-ip.ts', '../firewall.js')).toBeNull();
+    expect(layerViolation('actions/ban-ip.ts', 'node:crypto')).toBeNull();
+  });
+
+  it('actions are classes with a run() method, one per file and named after it', () => {
+    const files = folderFiles('actions');
+
+    expect(files.length).toBeGreaterThan(0);
+    expect(
+      files.flatMap((file) => {
+        const why = actionShape(parse(file));
+
+        return why === null ? [] : [`${relative(root, file)}: ${why}`];
+      }),
+    ).toEqual([]);
+  });
+
+  it('the action check sees a missing, misnamed or runless class', () => {
+    const shape = (source: string): string | null =>
+      actionShape(ts.createSourceFile('src/actions/ban-ip.ts', source, ts.ScriptTarget.Latest, true));
+
+    expect(shape('export class BanIp { async run(): Promise<void> {} }')).toBeNull();
+    expect(shape('export class BanIp { run(): void {} }\nexport function expiry(): null { return null; }')).toBeNull();
+    expect(shape('export function banIp(): void {}')).toBe('0 exported classes');
+    expect(shape('export class BanIp { run(): void {} }\nexport class Other {}')).toBe('2 exported classes');
+    expect(shape('export class Ban { run(): void {} }')).toBe('class Ban not named after its file');
+    expect(shape('export class BanIp { private run(): void {} }')).toBe('BanIp has no public run()');
+    expect(shape('export class BanIp { static run(): void {} }')).toBe('BanIp has no public run()');
+    expect(shape('export class BanIp { invoke(): void {} }')).toBe('BanIp has no public run()');
+  });
+
+  it('src/ has no debugging leftovers', () => {
+    expect(
+      sourceFiles(srcDir).flatMap((file) => leftovers(parse(file)).map((found) => `${relative(root, file)}: ${found}`)),
+    ).toEqual([]);
+  });
+
+  it('the leftover check sees console calls and debugger statements, not their names in text', () => {
+    const file = ts.createSourceFile(
+      'x.ts',
+      [
+        "console.log('x');",
+        'function f(): void { debugger; }',
+        "const text = 'console.log debugger'; // console.error()",
+        'const c = { console: 1 }.console;',
+      ].join('\n'),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+
+    expect(leftovers(file)).toEqual(['console.log', 'debugger']);
   });
 
   it('events are readonly value objects', () => {

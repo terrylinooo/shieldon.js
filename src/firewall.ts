@@ -16,7 +16,7 @@ import type { TemporaryBans } from './rules/temporary-bans.js';
  * The release of this package, as in package.json (PHP
  * `Firewall::VERSION`, which follows CHANGELOG.md).
  */
-export const VERSION = '0.0.0';
+export const VERSION = '1.0.0';
 
 /** What a Firewall works with besides its pipeline (PHP named arguments). */
 export interface FirewallOptions {

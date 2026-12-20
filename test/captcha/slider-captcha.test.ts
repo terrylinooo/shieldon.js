@@ -229,7 +229,10 @@ function files(directory: string): string[] {
   return readdirSync(directory).sort();
 }
 
-describe('SliderCaptcha', () => {
+// Several cases decode and scale large pictures (2000x1000 and more): under
+// the parallel load of the whole suite, or on a 2-vCPU CI runner, one can
+// pass the default 5 s with nothing wrong.
+describe('SliderCaptcha', { timeout: 30_000 }, () => {
   let clock: FrozenClock;
   let counters: InMemoryCounterStore;
   let captcha: SliderCaptcha;

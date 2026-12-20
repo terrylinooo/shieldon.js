@@ -9,6 +9,7 @@ export type { AlertSender } from './contracts/alert-sender.js';
 export type { AlertWriter } from './contracts/alert-writer.js';
 export type { AppRoutes } from './contracts/app-routes.js';
 export type { Clock } from './contracts/clock.js';
+export type { ComponentRepository } from './contracts/component-repository.js';
 export type { CounterStore } from './contracts/counter-store.js';
 export type { EdgeBlocklist } from './contracts/edge-blocklist.js';
 export type { EdgeHttp } from './contracts/edge-http.js';
@@ -19,6 +20,7 @@ export type { HostnameResolver } from './contracts/hostname-resolver.js';
 export type { HttpClient } from './contracts/http-client.js';
 export type { LogRepository } from './contracts/log-repository.js';
 export type { RuleRepository } from './contracts/rule-repository.js';
+export type { SecretBox } from './contracts/secret-box.js';
 export type { SettingsRepository } from './contracts/settings-repository.js';
 export type { WebhookPoster } from './contracts/webhook-poster.js';
 
@@ -208,9 +210,36 @@ export { GoogleServiceAccount } from './edge/google-service-account.js';
 export { InvalidEdgeSettingError } from './edge/invalid-edge-setting.js';
 export type { EdgePause } from './edge/pause.js';
 
+// Settings
+export { InvalidSettingError } from './settings/invalid-setting.js';
+export { Setting, type SettingOptions } from './settings/setting.js';
+export { Settings, type SettingsTree } from './settings/settings.js';
+export { SettingsSchema } from './settings/settings-schema.js';
+export { UnreadableSecretError } from './settings/unreadable-secret.js';
+
 // Actions
+export { AllowIp } from './actions/allow-ip.js';
+export { ArrangePipeline } from './actions/arrange-pipeline.js';
+export { BanIp } from './actions/ban-ip.js';
+export { KeepOffEdge } from './actions/keep-off-edge.js';
+export { PruneExpired } from './actions/prune-expired.js';
+export { ResetCounters } from './actions/reset-counters.js';
 export { ResolveChallenge } from './actions/resolve-challenge.js';
+export { RevokeAllow } from './actions/revoke-allow.js';
 export { SyncEdge, type SyncEdgeOptions } from './actions/sync-edge.js';
+export { UnbanIp } from './actions/unban-ip.js';
+export { UpdateSettings, type SettingsCheck, type UpdateSettingsOptions } from './actions/update-settings.js';
+
+// Middleware
+export { shieldonMiddleware, type NextFunction } from './middleware/connect.js';
+export {
+  shieldonHandler,
+  type RequestListener,
+  type ShieldonErrorHandler,
+  type ShieldonHandlerOptions,
+} from './middleware/node-handler.js';
+export { PAGE_TEXTS, type PageTextKey, type PageTexts } from './middleware/pages.js';
+export { Shield, verdictOf, type ChallengeLimit, type PerRequest, type ShieldonOptions } from './middleware/shield.js';
 
 // Clock
 export { FrozenClock } from './clock/frozen-clock.js';
@@ -236,12 +265,15 @@ export {
   type ListenerEntry,
   type ListenerMap,
 } from './dispatch/event-dispatcher.js';
+export { AllowRevoked } from './events/allow-revoked.js';
 export { BanEscalated } from './events/ban-escalated.js';
 export { CaptchaPassed } from './events/captcha-passed.js';
 export { EdgeSynced } from './events/edge-synced.js';
 export { CountersReset } from './events/counters-reset.js';
 export { ExpiredPruned } from './events/expired-pruned.js';
+export { IpAllowed } from './events/ip-allowed.js';
 export { IpBanned } from './events/ip-banned.js';
+export { IpUnbanned } from './events/ip-unbanned.js';
 export { SettingsUpdated } from './events/settings-updated.js';
 export { VisitorBlocked } from './events/visitor-blocked.js';
 

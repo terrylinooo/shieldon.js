@@ -1,6 +1,6 @@
 {
   "name": "shieldon",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Web application firewall for Node.js, a TypeScript port of Shieldon 3.x Core.",
   "keywords": [
     "firewall",
@@ -11,13 +11,13 @@
     "captcha",
     "ip-blocking"
   ],
-  "homepage": "https://github.com/terrylinooo/shieldon",
+  "homepage": "https://github.com/terrylinooo/shieldon.js#readme",
   "bugs": {
-    "url": "https://github.com/terrylinooo/shieldon/issues"
+    "url": "https://github.com/terrylinooo/shieldon.js/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/terrylinooo/shieldon.git"
+    "url": "git+https://github.com/terrylinooo/shieldon.js.git"
   },
   "license": "MIT",
   "author": {
@@ -39,7 +39,8 @@
     "assets",
     "LICENSE",
     "README.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "docs"
   ],
   "sideEffects": false,
   "engines": {

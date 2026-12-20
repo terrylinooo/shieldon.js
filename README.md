@@ -1,138 +1,164 @@
 # shieldon
 
-**Work in progress.** A TypeScript port of
-[Shieldon](https://github.com/terrylinooo/shieldon) 3.x Core, the web
-application firewall for PHP, to Node.js.
+A web application firewall for Node.js: the TypeScript port of
+[Shieldon](https://github.com/terrylinooo/shieldon) 3.x Core.
 
-- ESM only, Node.js 22.13 or later, written in strict TypeScript.
-- No runtime dependencies: only `node:` builtins.
-- I/O (DNS, HTTP, storage, cache) is asynchronous and sits behind small
-  interfaces you can replace.
+Shieldon looks at every request before your application does. It denies
+addresses and crawlers you do not want, verifies search engines by DNS,
+counts how fast and how strangely each client browses, and shows a CAPTCHA
+to the ones that look like scripts. A visitor who solves it goes on
+browsing; a script that keeps hammering can be banned for good, and
+permanent bans can be pushed to your edge firewall (Cloudflare, AWS WAF,
+Google Cloud Armor, Azure WAF).
 
-The port follows the PHP code as the source of truth. Progress, conventions
-and every intentional difference from PHP are tracked in
-[PORTING.md](PORTING.md). Nothing is ready to use yet.
+- Plain Node.js: a request listener for `node:http` and a
+  connect / Express middleware, and recipes for the other frameworks.
+- No runtime dependencies: only `node:` builtins. ESM only, Node.js 22.13
+  or later, written in strict TypeScript with its declarations shipped.
+- Everything that does I/O (DNS, HTTP, storage, cache) is asynchronous and
+  sits behind a small interface you can replace.
+- The same detection, defaults, data formats and database schema as the
+  PHP package, so a PHP and a Node application can share one database.
 
-## SQL stores
+## How it defends
 
-The SQL stores (`SqlRuleRepository`, `SqlLogRepository`,
-`SqlSettingsRepository`, `SqlCounterStore`) use the tables of the PHP PDO
-stores, so a PHP and a Node application can share one database. SQLite is
-built in:
+Every request runs through a pipeline of stages. Rules decide from what
+the request looks like, filters from how the client behaves. A suspicious
+client gets a CAPTCHA and a temporary ban; one that keeps going can be
+banned for good. See [How it works](docs/how-it-works.md).
+
+## Features
+
+- **[Rules](docs/how-it-works.md#rules)**: IP allow and deny lists, stored
+  bans, user agents, headers and reverse DNS.
+- **[Trusted crawlers](docs/how-it-works.md#rules)**: Google, Bing and
+  others verified by DNS; impostors are denied.
+- **[Behaviour filters](docs/how-it-works.md#filters)**: request rates, a
+  JavaScript cookie, the referer, sessions per client and visitors online.
+- **[CAPTCHA](docs/captcha.md)**: an image, proof of work or a slider
+  puzzle with no third party, or reCAPTCHA and Turnstile.
+- **[Honeypot](docs/without-a-framework.md#honeypot)**: decoy URLs hidden in
+  your JavaScript ban the scanners that request them.
+- **[Scanner probes](docs/without-a-framework.md#scanner-probes)**: `/.env`,
+  `/wp-login.php` and the other paths scanners try are denied, and a
+  scanner that keeps trying is banned.
+- **[Edge firewalls](docs/without-a-framework.md#edge-firewall)**: permanent
+  bans pushed to Cloudflare, AWS WAF, Google Cloud Armor or Azure WAF.
+- **[Alerts](docs/without-a-framework.md#alerts)**: Slack, Discord and
+  Telegram, with flood protection.
+- **[Run-time settings and actions](docs/settings-and-actions.md)**: ban,
+  allow and unban addresses, and change the limits without a deploy.
+- **[Storage](docs/storage.md)**: SQLite built in, MySQL and PostgreSQL
+  through a few lines over your driver, or any cache for the counters.
+
+## Install
+
+```sh
+npm install shieldon
+```
+
+## Quick start
+
+Put the firewall in front of a `node:http` server. The stores here are
+SQLite through `node:sqlite`; see [Storage](docs/storage.md) for MySQL,
+PostgreSQL and caches.
 
 ```ts
-import { Database, NodeSqliteConnection, SqlRuleRepository, SqlSchema } from 'shieldon';
+import { createServer } from 'node:http';
+import {
+  Database,
+  Firewall,
+  FrequencyFilter,
+  ImageCaptcha,
+  InspectionPipeline,
+  IpRule,
+  NodeSqliteConnection,
+  ResolveChallenge,
+  RuleListRule,
+  SqlCounterStore,
+  SqlRuleRepository,
+  SqlSchema,
+  SystemClock,
+  TemporaryBans,
+  UserAgentRule,
+  shieldonHandler,
+} from 'shieldon';
 
-const db = new Database(await NodeSqliteConnection.open('/var/lib/app/shieldon.sqlite'));
+const db = new Database(await NodeSqliteConnection.open('/var/lib/myapp/shieldon.sqlite'));
 await new SqlSchema(db).create(); // idempotent: run it on each deploy
-const rules = new SqlRuleRepository(db);
+
+const clock = new SystemClock();
+const rules = new SqlRuleRepository(db, clock);
+const counters = new SqlCounterStore(db, clock);
+
+const pipeline = new InspectionPipeline([
+  new IpRule({ allow: ['127.0.0.1'] }),
+  new RuleListRule(rules, clock),
+  new UserAgentRule({ deny: ['Ahrefs', 'MJ12bot'] }),
+  new FrequencyFilter(counters, clock, { perSecond: 5, perMinute: 60 }),
+]);
+
+const firewall = new Firewall(pipeline, { temporaryBans: new TemporaryBans(rules, clock, 3600), clock });
+
+const server = createServer(
+  shieldonHandler(
+    {
+      firewall,
+      // A random secret of at least 16 bytes, kept out of the code.
+      captcha: new ImageCaptcha(process.env['SHIELDON_CAPTCHA_SECRET'] ?? '', counters, clock),
+      resolve: new ResolveChallenge(rules, pipeline),
+      // Where the challenge form's rate limit is counted, shared by every process.
+      counters,
+    },
+    (req, res) => {
+      res.end('Hello');
+    },
+  ),
+);
+
+server.listen(3000);
 ```
 
-`node:sqlite` is still experimental: Node 22 and 24 print an
-`ExperimentalWarning` the first time it loads (only when you open a
-`NodeSqliteConnection`). Its calls are synchronous, so while a statement
-waits for another process's lock (60 s at most by default, as PHP's PDO)
-the whole event loop waits with it. One process per database file is
-fine; for several processes on one file, set a short `timeout`
-(`NodeSqliteConnection.open(file, { timeout: 2000 })`) and WAL
-(`PRAGMA journal_mode = WAL`), or use MySQL or PostgreSQL.
+A request the firewall lets through reaches your listener. A blocked one
+gets a 403 page (with the CAPTCHA when it is challenged) or a 503 queue
+page, or JSON when the client asks for JSON. The CAPTCHA form posts to
+`/shieldon/challenge`, and a visitor who solves it goes back to the page
+they asked for. That path is rate limited to 10 posts a minute per client,
+as in the PHP package, so nobody can loop solve-and-reset or flood a
+CAPTCHA provider through it; with several processes, pass the shared store
+as `counters` so they count together.
 
-In `db.atomically(async (tx) => ...)`, send every statement through `tx`
-(and stores built on `tx`): stores built on `db` do not join the
-transaction. On a pool they run outside it; on `NodeSqliteConnection`
-they are rejected, since they would wait for it forever.
+With Express or connect, use the middleware instead, before your routes:
 
-`NodeSqliteConnection`'s types describe only the part of `DatabaseSync`
-it uses, so the package's declarations need no particular `@types/node`.
-
-MySQL and PostgreSQL need a `SqlConnection`: a few lines over the driver
-you already use. Statements come with `?` placeholders, and
-`transaction()` must run every statement of its callback on one
-connection.
-
-```ts
-// mysql2
-import mysql from 'mysql2/promise';
-import type { SqlConnection, SqlExecutor } from 'shieldon';
-
-const pool = mysql.createPool({ uri: process.env.DATABASE_URL });
-
-const on = (client: mysql.Pool | mysql.PoolConnection): SqlExecutor => ({
-  run: async (sql, params = []) => {
-    const [result] = await client.execute(sql, [...params]);
-    return { changes: (result as mysql.ResultSetHeader).affectedRows };
-  },
-  all: async (sql, params = []) => (await client.execute(sql, [...params]))[0] as Record<string, unknown>[],
-});
-
-const connection: SqlConnection = {
-  driver: 'mysql',
-  ...on(pool),
-  transaction: async (callback) => {
-    const conn = await pool.getConnection();
-    try {
-      await conn.beginTransaction();
-      const result = await callback(on(conn));
-      await conn.commit();
-      return result;
-    } catch (error) {
-      await conn.rollback();
-      throw error;
-    } finally {
-      conn.release();
-    }
-  },
-};
+```js
+app.use(shieldonMiddleware({ firewall, captcha, resolve }));
 ```
 
-```ts
-// pg: number the placeholders ($1, $2, ...)
-import pg from 'pg';
-import type { SqlConnection, SqlExecutor } from 'shieldon';
+Behind a CDN or a load balancer, tell the firewall first
+(`visitors: new VisitorFactory({ trustedProxies: [...] })`, or
+`VisitorFactory.forEdge(TrustedEdge.Cloudflare)`), or every visitor looks
+like the proxy's address and the proxy itself gets banned.
 
-const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+- [Frameworks](docs/frameworks.md): Express, Fastify, Koa, Hono, NestJS
+  and Next.js.
+- [Without a framework](docs/without-a-framework.md): the middleware's
+  options, the honeypot, the scanner probes, alerts and the edge firewall.
 
-const numbered = (sql: string): string => {
-  let i = 0;
-  return sql.replace(/\?/g, () => `$${++i}`);
-};
+## Documentation
 
-const on = (client: pg.Pool | pg.PoolClient): SqlExecutor => ({
-  run: async (sql, params = []) => ({ changes: (await client.query(numbered(sql), [...params])).rowCount ?? 0 }),
-  all: async (sql, params = []) => (await client.query(numbered(sql), [...params])).rows,
-});
+- [How it works](docs/how-it-works.md): stages, verdicts, rules, filters
+  and bans.
+- [Without a framework](docs/without-a-framework.md) and
+  [Frameworks](docs/frameworks.md).
+- [CAPTCHA drivers](docs/captcha.md).
+- [Run-time settings and actions](docs/settings-and-actions.md).
+- [Storage](docs/storage.md).
+- [Extending](docs/extending.md): stages and CAPTCHA drivers of your own.
+- [Known limitations](docs/known-limitations.md).
 
-const connection: SqlConnection = {
-  driver: 'pgsql',
-  ...on(pool),
-  transaction: async (callback) => {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      const result = await callback(on(client));
-      await client.query('COMMIT');
-      return result;
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-  },
-};
-```
-
-Without a database, `CacheCounterStore` keeps the filter counters in any
-`Cache`: `MapCache` in one process, `FileCache` in a directory shared by
-the processes of one host, or an adapter over Redis or Memcached.
-`FileCache.clear()` deletes only the files `FileCache` writes, so the
-directory may be shared with other files.
-
-The `mysql2` and `pg` adapters above are not yet run against real MySQL
-and PostgreSQL servers in CI; the SQL they get is checked statement by
-statement. To run the store contract tests on a server, point
-`SHIELDON_TEST_MYSQL_ADAPTER` or `SHIELDON_TEST_PGSQL_ADAPTER` at a module
-whose default export opens such a connection.
+[PORTING.md](PORTING.md) maps every PHP file to its TypeScript
+counterpart and lists every intentional difference from PHP.
+[CHANGELOG.md](CHANGELOG.md) lists the changes per release.
 
 ## Development
 
@@ -140,6 +166,10 @@ whose default export opens such a connection.
 npm ci
 sh scripts/check.sh   # format, lint, type check, architecture, tests (100 % coverage), build
 ```
+
+## Author
+
+Created by **Terry Lin** — [terryl.in](https://terryl.in).
 
 ## License
 
