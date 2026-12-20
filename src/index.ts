@@ -10,6 +10,9 @@ export type { AlertWriter } from './contracts/alert-writer.js';
 export type { AppRoutes } from './contracts/app-routes.js';
 export type { Clock } from './contracts/clock.js';
 export type { CounterStore } from './contracts/counter-store.js';
+export type { EdgeBlocklist } from './contracts/edge-blocklist.js';
+export type { EdgeHttp } from './contracts/edge-http.js';
+export type { EdgeStateRepository } from './contracts/edge-state-repository.js';
 export type { EventDispatcherInterface, StoppableEvent } from './contracts/event-dispatcher.js';
 export type { FormPoster } from './contracts/form-poster.js';
 export type { HostnameResolver } from './contracts/hostname-resolver.js';
@@ -95,6 +98,7 @@ export { LogQuery, type LogQueryOptions } from './logs/log-query.js';
 export { CacheCounterStore, type CacheCounterStoreOptions } from './storage/cache/cache-counter-store.js';
 export { FileCache, type FileCacheOptions } from './storage/file-cache.js';
 export { InMemoryCounterStore } from './storage/in-memory-counter-store.js';
+export { InMemoryEdgeStateRepository } from './storage/in-memory-edge-state-repository.js';
 export { InMemoryLogRepository } from './storage/in-memory-log-repository.js';
 export { InMemoryRuleRepository } from './storage/in-memory-rule-repository.js';
 export { InMemorySettingsRepository } from './storage/in-memory-settings-repository.js';
@@ -110,6 +114,7 @@ export {
 } from './storage/sql/node-sqlite-connection.js';
 export type { SqlConnection, SqlExecutor, SqlResult, SqlRow, SqlValue } from './storage/sql/sql-connection.js';
 export { SqlCounterStore } from './storage/sql/sql-counter-store.js';
+export { SqlEdgeStateRepository } from './storage/sql/sql-edge-state-repository.js';
 export { SqlLogRepository } from './storage/sql/sql-log-repository.js';
 export { SqlRuleRepository } from './storage/sql/sql-rule-repository.js';
 export { SqlSchema } from './storage/sql/sql-schema.js';
@@ -178,8 +183,34 @@ export { Suppressed } from './alerts/suppressed.js';
 export { TelegramBotSender, type TelegramPayload } from './alerts/telegram-bot-sender.js';
 export { ThrottleDecision } from './alerts/throttle-decision.js';
 
+// Edge firewalls
+export { AccessToken } from './edge/access-token.js';
+export { AwsSigV4 } from './edge/aws-sig-v4.js';
+export { AwsWafIpSets, type AwsWafIpSetsOptions } from './edge/aws-waf-ip-sets.js';
+export { AzureClientCredentials } from './edge/azure-client-credentials.js';
+export { AzureWafPolicy, type AzureWafPolicyOptions } from './edge/azure-waf-policy.js';
+export { CloudflareIpList, type CloudflareIpListOptions } from './edge/cloudflare-ip-list.js';
+export { DesiredBlocklist, type DesiredBlocklistOptions } from './edge/desired-blocklist.js';
+export { DesiredSet, type EdgeExclusionCounts } from './edge/desired-set.js';
+export { EdgeEntry } from './edge/edge-entry.js';
+export { EdgeLog, type EdgeReport } from './edge/edge-log.js';
+export { EdgeProviders, type EdgeBlocklistFactory, type EdgeProviderSettings } from './edge/edge-providers.js';
+export { EdgeResponse, type EdgeJsonArray } from './edge/edge-response.js';
+export { EdgeSafety, type EdgeSafetyOptions } from './edge/edge-safety.js';
+export { EdgeSet, type EdgeSetOptions } from './edge/edge-set.js';
+export { EdgeSync } from './edge/edge-sync.js';
+export { EdgeSyncFailedError } from './edge/edge-sync-failed.js';
+export { EdgeSyncRecord, type EdgeSyncRecordOptions } from './edge/edge-sync-record.js';
+export { EdgeSyncResult, type EdgeSyncResultOptions } from './edge/edge-sync-result.js';
+export { FetchEdgeHttp, type FetchEdgeHttpOptions } from './edge/fetch-edge-http.js';
+export { GoogleAddressGroups, type GoogleAddressGroupsOptions } from './edge/google-address-groups.js';
+export { GoogleServiceAccount } from './edge/google-service-account.js';
+export { InvalidEdgeSettingError } from './edge/invalid-edge-setting.js';
+export type { EdgePause } from './edge/pause.js';
+
 // Actions
 export { ResolveChallenge } from './actions/resolve-challenge.js';
+export { SyncEdge, type SyncEdgeOptions } from './actions/sync-edge.js';
 
 // Clock
 export { FrozenClock } from './clock/frozen-clock.js';
@@ -207,6 +238,7 @@ export {
 } from './dispatch/event-dispatcher.js';
 export { BanEscalated } from './events/ban-escalated.js';
 export { CaptchaPassed } from './events/captcha-passed.js';
+export { EdgeSynced } from './events/edge-synced.js';
 export { CountersReset } from './events/counters-reset.js';
 export { ExpiredPruned } from './events/expired-pruned.js';
 export { IpBanned } from './events/ip-banned.js';

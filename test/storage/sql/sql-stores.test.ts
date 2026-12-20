@@ -19,10 +19,12 @@ import { SqlCounterStore } from '../../../src/storage/sql/sql-counter-store.js';
 import { SqlLogRepository } from '../../../src/storage/sql/sql-log-repository.js';
 import { SqlRuleRepository } from '../../../src/storage/sql/sql-rule-repository.js';
 import { SqlSchema } from '../../../src/storage/sql/sql-schema.js';
+import { SqlEdgeStateRepository } from '../../../src/storage/sql/sql-edge-state-repository.js';
 import { SqlSettingsRepository } from '../../../src/storage/sql/sql-settings-repository.js';
 import { counterStoreContract } from '../../contracts/counter-store-contract.js';
 import { logRepositoryContract } from '../../contracts/log-repository-contract.js';
 import { ruleRepositoryContract } from '../../contracts/rule-repository-contract.js';
+import { edgeStateRepositoryContract } from '../../contracts/edge-state-repository-contract.js';
 import { settingsRepositoryContract } from '../../contracts/settings-repository-contract.js';
 import { RecordingConnection } from '../../fakes/recording-connection.js';
 import { TestDatabases, type TestConnection } from '../../fakes/test-databases.js';
@@ -67,6 +69,7 @@ for (const dialect of TestDatabases.DIALECTS) {
     let rules: SqlRuleRepository;
     let logs: SqlLogRepository;
     let settings: SqlSettingsRepository;
+    let edgeState: SqlEdgeStateRepository;
 
     beforeEach(async () => {
       const created = await TestDatabases.create(dialect);
@@ -81,6 +84,7 @@ for (const dialect of TestDatabases.DIALECTS) {
       rules = new SqlRuleRepository(db, clock);
       logs = new SqlLogRepository(db);
       settings = new SqlSettingsRepository(db);
+      edgeState = new SqlEdgeStateRepository(db);
     });
 
     afterEach(async () => {
@@ -98,6 +102,10 @@ for (const dialect of TestDatabases.DIALECTS) {
 
     describe('logs', () => {
       logRepositoryContract(() => ({ logs }));
+    });
+
+    describe('edge state', () => {
+      edgeStateRepositoryContract(() => ({ edgeState }));
     });
 
     describe('settings', () => {

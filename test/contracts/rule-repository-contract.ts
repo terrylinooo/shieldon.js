@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { FrozenClock } from '../../src/clock/frozen-clock.js';
 import { Timestamp } from '../../src/clock/timestamp.js';
 import type { RuleRepository } from '../../src/contracts/rule-repository.js';
+import { DesiredBlocklist } from '../../src/edge/desired-blocklist.js';
 import { Reason } from '../../src/enums/reason.js';
 import { RuleType } from '../../src/enums/rule-type.js';
 import { InvalidArgumentError } from '../../src/errors.js';
 import { Rule } from '../../src/rules/rule.js';
+import { enumCases } from '../../src/support/enum.js';
 
 export interface RuleRepositoryFixture {
   rules: RuleRepository;
@@ -20,9 +22,7 @@ function at(offset = 0): Date {
  * The tests every RuleRepository passes (PHP ruleRepositoryContract()).
  *
  * `fixture` gives the repository under test and the clock it reads, at
- * 1_700_000_000, set up afresh before each test by the caller. The case
- * comparing edge bans with DesiredBlocklist::pushes() comes with
- * DesiredBlocklist in stage 7.
+ * 1_700_000_000, set up afresh before each test by the caller.
  */
 export function ruleRepositoryContract(fixture: () => RuleRepositoryFixture): void {
   describe('RuleRepository contract', () => {
@@ -252,6 +252,30 @@ export function ruleRepositoryContract(fixture: () => RuleRepositoryFixture): vo
       await rules.delete('192.0.2.1');
 
       expect(await rules.edgeBans(true, 10, manual)).toEqual([manualB, older]);
+    });
+
+    it('gives as edge bans exactly the rules DesiredBlocklist::pushes() says go to the edge', async () => {
+      const { rules } = fixture();
+
+      for (const [i, reason] of enumCases(Reason).entries()) {
+        for (const [j, expiresIn] of [null, 60, -1].entries()) {
+          const expiry = expiresIn === null ? null : at(expiresIn);
+          await rules.save(Rule.deny(`192.0.${String(j)}.${String(i)}`, reason, at(-10 - i), expiry));
+          await rules.save(
+            Rule.temporaryDeny(`198.51.${String(j)}.${String(i)}`, reason, at(-10 - i), expiry ?? at(60)),
+          );
+        }
+
+        await rules.save(Rule.deny(`203.0.113.${String(i)}`, reason, at(-i), i % 2 === 0 ? null : at(600)));
+      }
+
+      await rules.save(Rule.allow('2001:db8::1', at(-1)));
+      const ips = (list: readonly Rule[]): string[] => [...new Set(list.map((rule) => rule.ip))].sort();
+      const pushed = ips((await rules.list(null, 1000)).filter((rule) => DesiredBlocklist.pushes(rule)));
+      const edge = ips([...(await rules.edgeBans(true, 1000)), ...(await rules.edgeBans(false, 1000))]);
+
+      expect(edge).toEqual(pushed);
+      expect(await rules.countEdgeBans()).toBe(pushed.length);
     });
 
     it.each([

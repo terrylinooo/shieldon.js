@@ -250,3 +250,16 @@ export function phpList(value: unknown): readonly unknown[] | null {
 
   return keys.every((key, index) => key === String(index)) ? Object.values(value) : null;
 }
+
+const PHP_INT_MAX = 2n ** 63n - 1n;
+const PHP_INT_MIN = -(2n ** 63n);
+
+/** Whether PHP keys an array by the integer for `key` ("123", "-4"), not by the string. */
+export function isPhpIntKey(key: string): boolean {
+  return /^(?:0|-?[1-9][0-9]*)$/.test(key) && BigInt(key) >= PHP_INT_MIN && BigInt(key) <= PHP_INT_MAX;
+}
+
+/** PHP strcmp() order, the order of sort($a, SORT_STRING): byte by byte of the UTF-8 text. */
+export function byteOrder(a: string, b: string): number {
+  return Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+}
