@@ -3,7 +3,7 @@ import { assertInt } from '../support/php.js';
 
 /**
  * A hundred years: the longest ban (PHP `BanIp::MAX_SECONDS`); longer is
- * a ban for good. `BanIp.MAX_SECONDS` (stage 4) is this value.
+ * a ban for good. `BanIp.MAX_SECONDS` (stage 6) is this value.
  *
  * @internal Not exported from the package root.
  */

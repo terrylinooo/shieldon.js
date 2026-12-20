@@ -26,14 +26,16 @@ const FOLDER_STAGES: Readonly<Record<string, number>> = {
   Pipeline: 3,
   'Firewall.php': 3,
   Logs: 4,
-  Settings: 4,
   Storage: 4,
-  Actions: 4,
-  Events: 4,
+  Queries: 4,
   Captcha: 5,
   Alerts: 6,
+  // Settings import Captcha (5) and Alerts\Secret (6); the actions and
+  // the events they dispatch need Settings.
+  Settings: 6,
+  Actions: 6,
+  Events: 6,
   Edge: 7,
-  Queries: 8,
 };
 
 /**
@@ -54,8 +56,8 @@ const FILE_STAGES: Readonly<Record<string, number>> = {
   'src/Core/Contracts/RuleRepository.php': 2,
   'src/Core/Contracts/AppRoutes.php': 2,
   'src/Core/Contracts/LogRepository.php': 4,
-  'src/Core/Contracts/SecretBox.php': 4,
-  'src/Core/Contracts/ComponentRepository.php': 4,
+  'src/Core/Contracts/SecretBox.php': 6,
+  'src/Core/Contracts/ComponentRepository.php': 6,
   'src/Core/Contracts/AlertSender.php': 6,
   'src/Core/Contracts/AlertWriter.php': 6,
   'src/Core/Contracts/WebhookPoster.php': 6,
@@ -103,7 +105,7 @@ const FILE_STAGES: Readonly<Record<string, number>> = {
   'tests/Core/Fakes/FakeResolver.php': 1,
   'tests/Core/Fakes/LogoFiles.php': 1,
   'tests/Core/Fakes/RecordingDispatcher.php': 2,
-  'tests/Core/Fakes/ReversingSecretBox.php': 4,
+  'tests/Core/Fakes/ReversingSecretBox.php': 6,
   'tests/Core/Fakes/TestDatabases.php': 4,
   'tests/Core/Fakes/Pipelines.php': 3,
   'tests/Core/Fakes/FakeCaptcha.php': 5,

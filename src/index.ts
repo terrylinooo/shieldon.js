@@ -11,6 +11,7 @@ export type { CounterStore } from './contracts/counter-store.js';
 export type { EventDispatcherInterface, StoppableEvent } from './contracts/event-dispatcher.js';
 export type { FormPoster } from './contracts/form-poster.js';
 export type { HostnameResolver } from './contracts/hostname-resolver.js';
+export type { LogRepository } from './contracts/log-repository.js';
 export type { RuleRepository } from './contracts/rule-repository.js';
 export type { SettingsRepository } from './contracts/settings-repository.js';
 
@@ -82,9 +83,38 @@ export { TrapFile } from './honeypot/trap-file.js';
 export { TrapGenerator, cryptoRandomizer, type GenerateOptions, type Randomizer } from './honeypot/trap-generator.js';
 export { TrapSet } from './honeypot/trap-set.js';
 
+// Logs
+export { LogEntry, type LogEntryOptions } from './logs/log-entry.js';
+export { LogQuery, type LogQueryOptions } from './logs/log-query.js';
+
 // Storage
+export { CacheCounterStore, type CacheCounterStoreOptions } from './storage/cache/cache-counter-store.js';
+export { FileCache, type FileCacheOptions } from './storage/file-cache.js';
 export { InMemoryCounterStore } from './storage/in-memory-counter-store.js';
+export { InMemoryLogRepository } from './storage/in-memory-log-repository.js';
 export { InMemoryRuleRepository } from './storage/in-memory-rule-repository.js';
+export { InMemorySettingsRepository } from './storage/in-memory-settings-repository.js';
+export { MapCache, type MapCacheOptions } from './storage/map-cache.js';
+export { Paging } from './storage/paging.js';
+export { Pool } from './storage/pool.js';
+export { SettingValues } from './storage/setting-values.js';
+export { Database, type TableName } from './storage/sql/database.js';
+export {
+  NodeSqliteConnection,
+  type NodeSqliteOptions,
+  type SqliteDatabase,
+} from './storage/sql/node-sqlite-connection.js';
+export type { SqlConnection, SqlExecutor, SqlResult, SqlRow, SqlValue } from './storage/sql/sql-connection.js';
+export { SqlCounterStore } from './storage/sql/sql-counter-store.js';
+export { SqlLogRepository } from './storage/sql/sql-log-repository.js';
+export { SqlRuleRepository } from './storage/sql/sql-rule-repository.js';
+export { SqlSchema } from './storage/sql/sql-schema.js';
+export { SqlSettingsRepository } from './storage/sql/sql-settings-repository.js';
+
+// Queries
+export { DailyCount } from './queries/daily-count.js';
+export { Dashboard } from './queries/dashboard.js';
+export { DashboardStats } from './queries/dashboard-stats.js';
 
 // Components
 export { Component, type ComponentData } from './components/component.js';
@@ -159,6 +189,7 @@ export { ComponentAction, componentActionVerdict } from './enums/component-actio
 export { ComponentMatch } from './enums/component-match.js';
 export { ConditionField, conditionFieldOperators } from './enums/condition-field.js';
 export { ConditionOperator } from './enums/condition-operator.js';
+export { Dialect, dialectOf, dialectQuote, dialectUpsert } from './enums/dialect.js';
 export { EdgeExclusion } from './enums/edge-exclusion.js';
 export { FindingSeverity } from './enums/finding-severity.js';
 export { IpFamily } from './enums/ip-family.js';

@@ -65,6 +65,21 @@ All notable changes to this package are documented here. The format follows
     `TrialStep` (and `StageClass`, `PipelineEntryOptions`, `StoredLayout`,
     `LayoutOverrides`, `LayoutSettings`, `TrialResult`).
   - Events: `IpBanned`, `BanEscalated`, `VisitorBlocked`.
+- Stage 4 storage, logs and dashboard queries, exported from the package root:
+  - Logs: `LogEntry`, `LogQuery` and the `LogRepository` contract.
+  - In-memory stores: `InMemoryLogRepository`, `InMemorySettingsRepository`;
+    `SettingValues`, `Paging` and `Pool` for store implementations.
+  - Caches: `MapCache` (in-memory) and `FileCache` (a directory of JSON
+    files; `clear()` deletes only its own files), with `MapCacheOptions`
+    and `FileCacheOptions`, and `CacheCounterStore` over any `Cache`.
+  - SQL stores with the PHP PDO schema: `Database`, `SqlSchema`,
+    `SqlCounterStore`, `SqlRuleRepository`, `SqlLogRepository`,
+    `SqlSettingsRepository`, the `SqlConnection` contract, the built-in
+    `NodeSqliteConnection` (`node:sqlite`, with the `SqliteDatabase` type
+    it wraps), and `Dialect` with
+    `dialectOf()`, `dialectQuote()`, `dialectUpsert()`.
+  - Queries: `Dashboard` (counts sent `Dashboard.CONCURRENCY` at a time),
+    `DashboardStats`, `DailyCount`.
 
 ### Changed
 

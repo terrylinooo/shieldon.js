@@ -9,3 +9,8 @@ export function entriesOf<T>(
 ): Iterable<readonly [string, T]> {
   return isMap(value) ? value.entries() : Object.entries(value);
 }
+
+/** Byte order of two entries' keys (PHP `ksort($values, SORT_STRING)`), for ASCII keys: code unit order. */
+export function byKey([a]: readonly [string, unknown], [b]: readonly [string, unknown]): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}

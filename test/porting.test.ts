@@ -34,6 +34,8 @@ const fixture = JSON.parse(readFileSync(fixturePath, 'utf8')) as PhpTree;
 const RENAMED_TESTS: Readonly<Record<string, string>> = {
   'tests/Core/Dns/SystemResolverTest.php: keeps lookup warnings away from an error handler that throws, and restores it':
     'Node has no PHP error handler; test/dns/system-resolver.test.ts "keeps lookup failures away from the caller: a lookup that throws or rejects found nothing"',
+  'tests/Core/Storage/DatabaseTest.php: requires a connection that throws on errors':
+    'Node drivers reject on errors, there is no silent mode to refuse; test/storage/sql/database.test.ts "requires a connection with run(), all() and transaction()"',
   'tests/Core/Http/VisitorFactoryTest.php: builds a visitor from the globals':
     'Node has no $_SERVER; test/http/visitor-factory.test.ts "builds a visitor from server params without a session, as from the globals"',
   'tests/Core/Http/VisitorFactoryTest.php: builds a visitor from a PSR-7 request':

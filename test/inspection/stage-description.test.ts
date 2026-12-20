@@ -22,7 +22,7 @@ import { BuiltinStages } from '../../src/pipeline/builtin-stages.js';
 import type { Verdict } from '../../src/inspection/verdict.js';
 
 /**
- * The built-in stages. The settings schema (stage 4) comes later: until
+ * The built-in stages. The settings schema (stage 6) comes later: until
  * then the test checks each settings prefix by its form only.
  */
 const BUILTIN = BuiltinStages.CLASSES;
