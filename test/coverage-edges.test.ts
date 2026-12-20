@@ -100,5 +100,5 @@ describe('coverage edges', () => {
       forgetSliderBackgrounds();
       rmSync(root, { recursive: true, force: true });
     }
-  });
+  }, 30_000); // Decodes and scales several 800x400 PNGs in pure JS; slow under coverage.
 });
