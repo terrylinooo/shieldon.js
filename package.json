@@ -31,10 +31,12 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./assets/*": "./assets/*",
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
+    "assets",
     "LICENSE",
     "README.md",
     "CHANGELOG.md"
@@ -52,6 +54,7 @@
     "test": "vitest run",
     "coverage": "vitest run --coverage",
     "check": "sh scripts/check.sh",
+    "generate:assets": "node scripts/generate-assets.mjs",
     "prepack": "npm run build",
     "prepublishOnly": "sh scripts/check.sh"
   },

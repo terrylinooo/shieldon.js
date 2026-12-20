@@ -66,6 +66,15 @@ export function rawUrlEncode(text: string): string {
 }
 
 /**
+ * PHP urlencode() (http_build_query() with PHP_QUERY_RFC1738): every
+ * UTF-8 byte but `A-Z a-z 0-9 - _ .` percent-encoded, a space as "+". A
+ * lone UTF-16 surrogate is encoded as U+FFFD, as in rawUrlEncode().
+ */
+export function urlEncode(text: string): string {
+  return rawUrlEncode(text).replaceAll('~', '%7E').replaceAll('%20', '+');
+}
+
+/**
  * The PHP get_debug_type() name of a JavaScript value, for error messages
  * that say what was given: "int", "float", "bool", "null", "string",
  * "array" (an array or a plain object, as JSON decodes to), "Closure", or

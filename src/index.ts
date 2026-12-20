@@ -11,6 +11,7 @@ export type { CounterStore } from './contracts/counter-store.js';
 export type { EventDispatcherInterface, StoppableEvent } from './contracts/event-dispatcher.js';
 export type { FormPoster } from './contracts/form-poster.js';
 export type { HostnameResolver } from './contracts/hostname-resolver.js';
+export type { HttpClient } from './contracts/http-client.js';
 export type { LogRepository } from './contracts/log-repository.js';
 export type { RuleRepository } from './contracts/rule-repository.js';
 export type { SettingsRepository } from './contracts/settings-repository.js';
@@ -138,6 +139,21 @@ export { PipelineRefusedError } from './pipeline/pipeline-refused.js';
 export { PipelineTrial, type TrialResult } from './pipeline/pipeline-trial.js';
 export { TrialStep } from './pipeline/trial-step.js';
 
+// CAPTCHA
+export type { CaptchaInput, CaptchaInterface } from './captcha/captcha-interface.js';
+export { FetchFormPoster, type FetchFormPosterOptions } from './captcha/fetch-form-poster.js';
+export { FormOptions, type FormOptionsInit } from './captcha/form-options.js';
+export { hasStyles, type HasStyles } from './captcha/has-styles.js';
+export { ImageCaptcha, type ImageCaptchaOptions } from './captcha/image-captcha.js';
+export { ProofOfWorkCaptcha, type ProofOfWorkCaptchaOptions } from './captcha/proof-of-work-captcha.js';
+export { ReCaptcha } from './captcha/re-captcha.js';
+export { ReCaptchaV3, type ReCaptchaV3Options } from './captcha/re-captcha-v3.js';
+export { SliderCaptcha, type SliderCaptchaOptions } from './captcha/slider-captcha.js';
+export { Turnstile } from './captcha/turnstile.js';
+
+// Actions
+export { ResolveChallenge } from './actions/resolve-challenge.js';
+
 // Clock
 export { FrozenClock } from './clock/frozen-clock.js';
 export { SystemClock } from './clock/system-clock.js';
@@ -163,6 +179,7 @@ export {
   type ListenerMap,
 } from './dispatch/event-dispatcher.js';
 export { BanEscalated } from './events/ban-escalated.js';
+export { CaptchaPassed } from './events/captcha-passed.js';
 export { CountersReset } from './events/counters-reset.js';
 export { ExpiredPruned } from './events/expired-pruned.js';
 export { IpBanned } from './events/ip-banned.js';

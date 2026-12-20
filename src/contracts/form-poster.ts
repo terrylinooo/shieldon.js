@@ -2,9 +2,9 @@
  * Posts a form to a CAPTCHA provider's verification endpoint and returns
  * its JSON answer.
  *
- * Core will ship `FetchFormPoster` over `fetch` (stage 5). An
- * implementation bounds the request with a short timeout: it runs while
- * the visitor waits.
+ * Core ships `FetchFormPoster` over `fetch` (any HttpClient), the
+ * default. An implementation bounds the request with a short timeout: it
+ * runs while the visitor waits.
  */
 export interface FormPoster {
   /**

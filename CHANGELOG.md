@@ -80,6 +80,30 @@ All notable changes to this package are documented here. The format follows
     `dialectOf()`, `dialectQuote()`, `dialectUpsert()`.
   - Queries: `Dashboard` (counts sent `Dashboard.CONCURRENCY` at a time),
     `DashboardStats`, `DailyCount`.
+- Stage 5 CAPTCHA and challenge, exported from the package root:
+  - Contracts: `CaptchaInterface` and `CaptchaInput` (`form()` and
+    `verify()` may be async), `HasStyles` with `hasStyles()`, `FormOptions`
+    (and `FormOptionsInit`), and `HttpClient` (the signature of `fetch`).
+  - Self-hosted drivers: `ImageCaptcha` (a PNG drawn without any image
+    library: a bitmap font and a PNG encoder over `node:zlib`),
+    `ProofOfWorkCaptcha` and `SliderCaptcha`, each with its options type.
+    `SliderCaptcha.create()` is async (it checks the backgrounds' headers)
+    and the constructor is private; backgrounds must be PNG files that are
+    not interlaced, and pictures are sent as 256-colour PNG.
+  - Provider drivers: `ReCaptcha` (v2), `ReCaptchaV3` (with
+    `ReCaptchaV3Options`) and `Turnstile`, verified through any
+    `FormPoster`.
+  - `FetchFormPoster` (and `FetchFormPosterOptions`): a `FormPoster` over
+    the global `fetch` or any `HttpClient`, with a checked timeout,
+    redirects refused and a cap on the size of the answer read.
+  - Actions: `ResolveChallenge`, which checks a challenged visitor's
+    answer, lifts the temporary ban, resets the counting stages and
+    dispatches the new `CaptchaPassed` event.
+  - Browser assets: the PHP scripts and styles, shipped verbatim under
+    `shieldon/assets/captcha/*` (the new `./assets/*` export and the
+    `assets` folder in `files`). The drivers inline them, so nothing is
+    read from disk at run time; `npm run generate:assets` rebuilds the
+    inlined copies from `assets/captcha/`.
 
 ### Changed
 

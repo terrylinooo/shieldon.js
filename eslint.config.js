@@ -4,7 +4,7 @@ import prettier from 'eslint-config-prettier';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist/', 'coverage/', 'node_modules/'] },
+  { ignores: ['dist/', 'coverage/', 'node_modules/', 'assets/'] },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   ...tseslint.configs.stylisticTypeChecked,
@@ -12,7 +12,7 @@ export default tseslint.config(
     languageOptions: {
       parserOptions: {
         projectService: {
-          allowDefaultProject: ['eslint.config.js'],
+          allowDefaultProject: ['eslint.config.js', 'scripts/*.mjs'],
         },
         tsconfigRootDir: import.meta.dirname,
       },
@@ -34,7 +34,13 @@ export default tseslint.config(
     },
   },
   {
-    files: ['eslint.config.js'],
+    // The inlined browser assets (scripts/generate-assets.mjs): typed as
+    // string, or each .d.ts would carry the whole asset as a literal type.
+    files: ['src/captcha/scripts/*.ts', 'src/captcha/styles/*.ts'],
+    rules: { '@typescript-eslint/no-inferrable-types': 'off' },
+  },
+  {
+    files: ['eslint.config.js', 'scripts/*.mjs'],
     ...tseslint.configs.disableTypeChecked,
   },
   prettier,
