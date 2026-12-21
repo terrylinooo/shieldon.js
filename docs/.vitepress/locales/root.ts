@@ -245,6 +245,8 @@ export default {
     footerEdge: 'Edge firewalls',
     footerFail2ban: 'fail2ban',
     footerChangelog: 'Changelog',
+    footerIssues: 'Issues',
+    footerNavLabel: 'Footer navigation',
     footerAuthor: 'Author',
     footerBlog: 'Blog',
     footerLicensePrefix: 'Shieldon is released under the ',

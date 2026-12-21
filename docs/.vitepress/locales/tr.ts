@@ -247,6 +247,8 @@ export default {
     footerEdge: 'Uç güvenlik duvarları',
     footerFail2ban: 'fail2ban',
     footerChangelog: 'Değişiklik Günlüğü',
+    footerIssues: 'Sorunlar',
+    footerNavLabel: 'Alt bilgi gezinmesi',
     footerAuthor: 'Yazar',
     footerBlog: 'Blog',
     footerLicensePrefix: 'Shieldon şu lisans altında yayımlanmıştır: ',

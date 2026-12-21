@@ -248,6 +248,8 @@ export default {
     footerEdge: '엣지 방화벽',
     footerFail2ban: 'fail2ban',
     footerChangelog: '변경 이력',
+    footerIssues: '이슈',
+    footerNavLabel: '푸터 내비게이션',
     footerAuthor: '제작자',
     footerBlog: '블로그',
     footerLicensePrefix: 'Shieldon은 다음 라이선스에 따라 배포됩니다: ',

@@ -247,6 +247,8 @@ export default {
     footerEdge: 'Периферийные файрволы',
     footerFail2ban: 'fail2ban',
     footerChangelog: 'Список изменений',
+    footerIssues: 'Задачи (Issues)',
+    footerNavLabel: 'Навигация в подвале',
     footerAuthor: 'Автор',
     footerBlog: 'Блог',
     footerLicensePrefix: 'Shieldon распространяется под лицензией ',

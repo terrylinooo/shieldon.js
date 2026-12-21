@@ -248,6 +248,8 @@ export default {
     footerEdge: 'Firewalls de borda',
     footerFail2ban: 'fail2ban',
     footerChangelog: 'Registro de alterações',
+    footerIssues: 'Issues',
+    footerNavLabel: 'Navegação do rodapé',
     footerAuthor: 'Autor',
     footerBlog: 'Blog',
     footerLicensePrefix: 'O Shieldon é lançado sob a ',

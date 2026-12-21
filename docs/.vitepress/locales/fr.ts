@@ -248,6 +248,8 @@ export default {
     footerEdge: 'Pare-feu en périphérie',
     footerFail2ban: 'fail2ban',
     footerChangelog: 'Journal des modifications',
+    footerIssues: 'Tickets',
+    footerNavLabel: 'Navigation du pied de page',
     footerAuthor: 'Auteur',
     footerBlog: 'Blog',
     footerLicensePrefix: 'Shieldon est publié sous la ',

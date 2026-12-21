@@ -247,6 +247,8 @@ export default {
     footerEdge: 'Tường lửa biên',
     footerFail2ban: 'fail2ban',
     footerChangelog: 'Nhật ký thay đổi',
+    footerIssues: 'Báo lỗi',
+    footerNavLabel: 'Điều hướng chân trang',
     footerAuthor: 'Tác giả',
     footerBlog: 'Blog',
     footerLicensePrefix: 'Shieldon được phát hành theo ',

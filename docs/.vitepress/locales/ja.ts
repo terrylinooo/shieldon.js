@@ -251,6 +251,8 @@ export default {
     footerEdge: 'エッジファイアウォール',
     footerFail2ban: 'fail2ban',
     footerChangelog: '変更履歴',
+    footerIssues: 'Issues',
+    footerNavLabel: 'フッターナビゲーション',
     footerAuthor: '著者',
     footerBlog: 'ブログ',
     footerLicensePrefix: 'Shieldon のライセンス: ',

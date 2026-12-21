@@ -239,6 +239,8 @@ export default {
     footerEdge: '边缘防火墙',
     footerFail2ban: 'fail2ban',
     footerChangelog: '更新日志',
+    footerIssues: '问题反馈',
+    footerNavLabel: '页脚导航',
     footerAuthor: '作者',
     footerBlog: '博客',
     footerLicensePrefix: 'Shieldon 采用',

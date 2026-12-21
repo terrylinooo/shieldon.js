@@ -239,6 +239,8 @@ export default {
     footerEdge: '邊緣防火牆',
     footerFail2ban: 'fail2ban',
     footerChangelog: '更新日誌',
+    footerIssues: '問題回報',
+    footerNavLabel: '頁尾導覽',
     footerAuthor: '作者',
     footerBlog: '部落格',
     footerLicensePrefix: 'Shieldon 授權條款為 ',

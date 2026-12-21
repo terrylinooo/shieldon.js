@@ -104,7 +104,13 @@ async function copySetup() {
   <div class="sh-home" :dir="dir">
     <section class="sh-hero" aria-labelledby="sh-hero-title">
       <div class="sh-wrap">
-        <span class="sh-badge">{{ t.badge }}</span>
+        <!-- Each item is isolated, so an RTL page lists them right to left instead of
+             running the Latin items together as one left-to-right block. -->
+        <span class="sh-badge"
+          ><template v-for="(item, i) in t.badge.split(' · ')" :key="i"
+            ><template v-if="i > 0"> · </template><bdi>{{ item }}</bdi></template
+          ></span
+        >
         <h1 id="sh-hero-title" class="sh-h1">{{ t.title }}</h1>
         <p class="sh-subtitle">{{ t.subtitle }}</p>
 
@@ -369,7 +375,7 @@ async function copySetup() {
           <p class="sh-pcdiy-desc">{{ t.pcdiyDesc }}</p>
         </div>
         <a :href="pcdiyUrl" class="sh-pcdiy-cta" target="_blank" rel="noopener">
-          {{ t.pcdiyCta }} <span aria-hidden="true">→</span>
+          {{ t.pcdiyCta }} <span aria-hidden="true">{{ dir === 'rtl' ? '←' : '→' }}</span>
         </a>
       </div>
     </section>
@@ -384,7 +390,7 @@ async function copySetup() {
 
     <footer class="sh-footer">
       <div class="sh-wrap">
-        <nav class="sh-foot-grid" aria-label="Footer navigation">
+        <nav class="sh-foot-grid" :aria-label="t.footerNavLabel">
           <div>
             <h3>{{ t.footerDocs }}</h3>
             <ul>
@@ -418,7 +424,7 @@ async function copySetup() {
             <ul>
               <li><a href="https://github.com/terrylinooo/shieldon.js" target="_blank" rel="noopener">GitHub</a></li>
               <li>
-                <a href="https://github.com/terrylinooo/shieldon.js/issues" target="_blank" rel="noopener">Issues</a>
+                <a href="https://github.com/terrylinooo/shieldon.js/issues" target="_blank" rel="noopener">{{ t.footerIssues }}</a>
               </li>
               <li>
                 <a
@@ -672,9 +678,8 @@ async function copySetup() {
   color: var(--sh-muted);
 }
 
-.sh-home[dir='rtl'] .sh-stage::after {
-  content: '‹';
-}
+/* U+203A is bidi-mirrored: an RTL line already draws it as '‹', pointing along the RTL flow.
+   Swapping in '‹' would be mirrored back to '›' and point against the flow. */
 
 .sh-stage[aria-pressed='true'] {
   border-color: var(--sh-teal);
@@ -887,13 +892,16 @@ async function copySetup() {
 }
 
 .sh-diagram {
+  /* A single track that may shrink below the image's natural width: an auto track would
+     grow to the SVG's intrinsic width and widen the page on a phone. */
+  grid-template-columns: minmax(0, 1fr);
   background: #f4f7fa;
   padding: 12px;
 }
 
 .sh-diagram a {
   display: block;
-  max-width: 880px;
+  max-width: min(880px, 100%);
 }
 
 .sh-diagram img {
@@ -1063,9 +1071,18 @@ async function copySetup() {
 
 .sh-foot-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   padding-block: 20px;
+}
+
+/* Long compound words (Dokumentationsindex, Edge-Sperrlisten-Synchronisation) hyphenate
+   by the page's language rather than running into the next column. */
+.sh-foot-grid,
+.sh-stage,
+.sh-card h3 {
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
 
 .sh-foot-grid ul {
@@ -1159,6 +1176,12 @@ async function copySetup() {
   }
   .sh-pipeline {
     gap: 8px;
+  }
+  .sh-stage {
+    /* Room for comportementaux / Comportamentais / comportamentali on one line. */
+    padding-inline: 6px;
+    font-size: 11px;
+    letter-spacing: -0.01em;
   }
   .sh-stage::after {
     inset-inline-start: calc(100% + 1px);

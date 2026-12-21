@@ -240,6 +240,8 @@ export default {
     footerEdge: 'جدران الحماية الطرفية',
     footerFail2ban: 'fail2ban',
     footerChangelog: 'سجل التغييرات',
+    footerIssues: 'المشكلات',
+    footerNavLabel: 'تنقل التذييل',
     footerAuthor: 'المؤلف',
     footerBlog: 'المدونة',
     footerLicensePrefix: 'صدر Shieldon بموجب ',

@@ -247,6 +247,8 @@ export default {
     footerEdge: 'Firewall edge',
     footerFail2ban: 'fail2ban',
     footerChangelog: 'Catatan Perubahan',
+    footerIssues: 'Issues',
+    footerNavLabel: 'Navigasi footer',
     footerAuthor: 'Penulis',
     footerBlog: 'Blog',
     footerLicensePrefix: 'Shieldon dirilis di bawah ',
