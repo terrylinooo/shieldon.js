@@ -54,7 +54,9 @@ describe('FileCache', () => {
     await cache.set('k', 1);
     const file = join(directory, `${sha256Hex('k')}.json`);
 
-    for (const content of ['{"cut', '"text"', '{"expires":"soon","value":1}', '[]']) {
+    const notUtf8 = Buffer.concat([Buffer.from('{"expires":null,"value":"'), Buffer.from([0xff]), Buffer.from('"}')]);
+
+    for (const content of ['{"cut', '"text"', '{"expires":"soon","value":1}', '[]', notUtf8]) {
       await writeFile(file, content);
 
       expect(await cache.get('k')).toBeUndefined();

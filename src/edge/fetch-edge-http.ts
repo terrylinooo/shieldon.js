@@ -1,8 +1,10 @@
 import type { EdgeHttp } from '../contracts/edge-http.js';
 import type { HttpClient } from '../contracts/http-client.js';
 import { InvalidArgumentError } from '../errors.js';
+import { jsonText } from '../support/php.js';
 import { EdgeResponse } from './edge-response.js';
 import { EdgeSyncFailedError } from './edge-sync-failed.js';
+import { MAX_TIMER_MILLIS } from './pause.js';
 
 /** The settings of a FetchEdgeHttp. */
 export interface FetchEdgeHttpOptions {
@@ -34,7 +36,7 @@ export class FetchEdgeHttp implements EdgeHttp {
   static readonly MAX_BODY = 16 * 1024 * 1024;
 
   /** The largest timeout, in milliseconds (Node's timers are signed 32-bit numbers). */
-  static readonly MAX_TIMEOUT = 2_147_483_647;
+  static readonly MAX_TIMEOUT = MAX_TIMER_MILLIS;
 
   private readonly fetch: HttpClient;
 
@@ -102,7 +104,15 @@ export class FetchEdgeHttp implements EdgeHttp {
       answered[name.toLowerCase()] = value;
     });
 
-    return new EdgeResponse(response.status, await FetchEdgeHttp.body(provider, response), answered);
+    const bytes = await FetchEdgeHttp.body(provider, response);
+    const text = jsonText(bytes);
+
+    // Not UTF-8: PHP keeps the bytes, and json_decode() refuses them. A
+    // string cannot hold them, so the text (for messages) has U+FFFD in
+    // their place, and the answer holds no JSON.
+    return text === null
+      ? new NotUtf8Response(response.status, new TextDecoder().decode(bytes), answered)
+      : new EdgeResponse(response.status, text, answered);
   }
 
   /** What went wrong, without the client's message, which may quote the request. */
@@ -120,13 +130,13 @@ export class FetchEdgeHttp implements EdgeHttp {
   }
 
   /**
-   * The answer's body as UTF-8 text.
+   * The answer's body.
    *
    * @throws {EdgeSyncFailedError} when it cannot be read or is longer than MAX_BODY.
    */
-  private static async body(provider: string, response: Response): Promise<string> {
+  private static async body(provider: string, response: Response): Promise<Uint8Array> {
     if (response.body === null) {
-      return '';
+      return new Uint8Array();
     }
 
     const chunks: Uint8Array[] = [];
@@ -162,6 +172,13 @@ export class FetchEdgeHttp implements EdgeHttp {
       throw EdgeSyncFailedError.unexpected(provider, `an answer longer than ${String(FetchEdgeHttp.MAX_BODY)} bytes`);
     }
 
-    return new TextDecoder().decode(Buffer.concat(chunks));
+    return Buffer.concat(chunks);
+  }
+}
+
+/** An answer whose body is not UTF-8, which json_decode() refuses: it holds no JSON. */
+class NotUtf8Response extends EdgeResponse {
+  override json(): null {
+    return null;
   }
 }

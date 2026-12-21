@@ -153,6 +153,26 @@ describe('Bitmap', () => {
     // Fully transparent over black: the black shows.
     expect(channels(larger.get(3, 3))).toEqual([0, 0, 0, 0]);
   });
+
+  it('reads and writes RGBA bytes with 8-bit alpha, as the PNG code does', () => {
+    const data = new Uint8Array([200, 10, 20, 255, 0, 0, 200, 0, 1, 2, 3, 128]);
+    const image = Bitmap.fromRgba(3, 1, data);
+
+    expect([0, 1, 2].map((x) => channels(image.get(x, 0)))).toEqual([
+      [200, 10, 20, 0],
+      [0, 0, 200, ALPHA_TRANSPARENT],
+      [1, 2, 3, 63],
+    ]);
+    expect([...image.toRgba()]).toEqual([...(decodePng(encodePng(image, true))?.toRgba() ?? [])]);
+    expect([...image.toRgba()]).toEqual([200, 10, 20, 255, 0, 0, 200, 0, 1, 2, 3, 129]);
+  });
+
+  it('refuses RGBA bytes that are not four a pixel', () => {
+    expect(() => Bitmap.fromRgba(2, 2, new Uint8Array(15))).toThrow(
+      new RangeError('A 2x2 picture takes 16 bytes of RGBA, 15 given.'),
+    );
+    expect(() => Bitmap.fromRgba(0, 2, new Uint8Array())).toThrow(RangeError);
+  });
 });
 
 describe('the bitmap font', () => {

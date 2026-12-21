@@ -5,7 +5,7 @@ import { SystemClock } from '../clock/system-clock.js';
 import type { Cache } from '../contracts/cache.js';
 import type { Clock } from '../contracts/clock.js';
 import { sha256Hex } from '../support/crypto.js';
-import { isPhpArray, phpGet } from '../support/php.js';
+import { isPhpArray, jsonText, phpGet } from '../support/php.js';
 
 /** The files FileCache writes: entries, and temporary files of writes cut short. */
 const OWN_FILE = /^[0-9a-f]{64}\.json(?:\.[0-9a-f]{16}\.tmp)?$/;
@@ -53,9 +53,9 @@ export class FileCache implements Cache {
     let entry: unknown;
 
     try {
-      entry = JSON.parse(await readFile(file, 'utf8'));
+      entry = JSON.parse(jsonText(await readFile(file)) ?? '');
     } catch {
-      // Missing, unreadable or corrupt: a miss.
+      // Missing, unreadable or corrupt (not JSON, not UTF-8): a miss.
       return undefined;
     }
 

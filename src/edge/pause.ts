@@ -8,12 +8,35 @@ import { assertInt } from '../support/php.js';
  */
 export type EdgePause = (millis: number) => void | Promise<void>;
 
+/** The longest delay one Node timer takes; a longer one fires after 1 ms, with a TimeoutOverflowWarning. */
+export const MAX_TIMER_MILLIS = 2_147_483_647;
+
+/**
+ * A pause over `wait`, a timer of at most MAX_TIMER_MILLIS: a longer pause
+ * is waited in steps, so it lasts as long as asked, as PHP's usleep()
+ * does, and does not fire at once (a poll loop would spin).
+ *
+ * @internal Not exported from the package root.
+ */
+export function timerPause(wait: (millis: number) => Promise<unknown>): EdgePause {
+  return async (millis) => {
+    let left = millis;
+
+    do {
+      const step = Math.min(left, MAX_TIMER_MILLIS);
+
+      await wait(step);
+      left -= step;
+    } while (left > 0);
+  };
+}
+
 /**
  * The drivers' default pause: a timer (PHP usleep()).
  *
  * @internal Not exported from the package root.
  */
-export const sleepPause: EdgePause = (millis) => sleep(millis);
+export const sleepPause: EdgePause = timerPause(sleep);
 
 /**
  * Checks the integer settings a driver takes: PHP's `int` parameters

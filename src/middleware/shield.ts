@@ -14,6 +14,7 @@ import { VisitorFactory } from '../http/visitor-factory.js';
 import { Window } from '../inspection/filters/window.js';
 import type { Verdict } from '../inspection/verdict.js';
 import type { Visitor } from '../inspection/visitor.js';
+import { IpAddress } from '../net/ip-address.js';
 import { InMemoryCounterStore } from '../storage/in-memory-counter-store.js';
 import {
   challengePage,
@@ -36,6 +37,12 @@ export interface ChallengeLimit {
   attempts: number;
   /** The window's length in seconds, at least 1. */
   seconds: number;
+  /**
+   * The bits of an IPv6 address that make one client, 1 to 128, as for
+   * the filters and the slider CAPTCHA: 64 by default, so a client cannot
+   * rotate the addresses of its /64 for a fresh allowance on each.
+   */
+  ipv6Prefix?: number;
 }
 
 /** How the middleware works (see the README for each). */
@@ -55,8 +62,9 @@ export interface ShieldonOptions {
   /** Where the challenge form posts to; "/shieldon/challenge" by default. */
   challengePath?: string;
   /**
-   * How many challenge form posts one client (the visitor's IP address)
-   * may make, as Laravel's `throttle:10,1` does: 10 a minute by default,
+   * How many challenge form posts one client (an IPv4 address, or an IPv6
+   * network of `ipv6Prefix` bits, as the filters count) may make, as
+   * Laravel's `throttle:10,1` does: 10 a minute by default,
    * `null` for no limit. A client over it gets 429 with Retry-After, and
    * its post is neither read nor checked.
    */
@@ -147,6 +155,8 @@ export class Shield {
 
   private readonly attempts: number;
 
+  private readonly ipv6Prefix: number;
+
   private readonly window: Window | null;
 
   /**
@@ -182,6 +192,12 @@ export class Shield {
       throw new InvalidArgumentError(
         'The challenge limit takes whole numbers of attempts and seconds, each at least 1.',
       );
+    }
+
+    this.ipv6Prefix = limit?.ipv6Prefix ?? 64;
+
+    if (!Number.isSafeInteger(this.ipv6Prefix) || this.ipv6Prefix < 1 || this.ipv6Prefix > 128) {
+      throw new InvalidArgumentError('The challenge limit takes an IPv6 prefix of 1 to 128 bits.');
     }
 
     this.attempts = limit?.attempts ?? 0;
@@ -324,7 +340,7 @@ export class Shield {
       return false;
     }
 
-    const [hits, retryAfter] = await this.window.hit('challenge', visitor.ip);
+    const [hits, retryAfter] = await this.window.hit('challenge', IpAddress.clientKey(visitor.ip, this.ipv6Prefix));
 
     if (hits <= this.attempts) {
       return false;

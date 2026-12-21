@@ -52,15 +52,14 @@ function prop(object: unknown, name: string): unknown {
   return isObject(object) && Object.hasOwn(object, name) ? object[name] : null;
 }
 
-/** A JSON object, or null. */
-function decode(body: string): JsonObject | null {
-  try {
-    const decoded: unknown = JSON.parse(body);
+/**
+ * The answer's JSON object, or null. Read through json(), so a body that
+ * is not UTF-8 holds none, as json_decode() refuses it.
+ */
+function decode(response: EdgeResponse): JsonObject | null {
+  const decoded: unknown = response.json();
 
-    return isObject(decoded) ? decoded : null;
-  } catch {
-    return null;
-  }
+  return isObject(decoded) ? decoded : null;
 }
 
 /**
@@ -301,7 +300,7 @@ export class AzureWafPolicy implements EdgeBlocklist {
    * @throws {EdgeSyncFailedError} when the update failed or is still running after the last poll.
    */
   private async settle(response: EdgeResponse): Promise<string> {
-    let policy = decode(response.body);
+    let policy = decode(response);
     let pending = response.status === 202 || policy === null;
 
     for (let poll = 0; ; poll++) {
@@ -333,7 +332,7 @@ export class AzureWafPolicy implements EdgeBlocklist {
   /** The policy as Azure holds it, and its etag ('' without one). */
   private async get(): Promise<[JsonObject, string]> {
     const response = await this.send('GET', { Accept: 'application/json' });
-    const policy = decode(response.body);
+    const policy = decode(response);
 
     if (!response.isSuccessful()) {
       throw AzureWafPolicy.refused(response);

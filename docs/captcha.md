@@ -38,7 +38,36 @@ const turnstile = new Turnstile(
 - The image and the slider puzzle are drawn without any image library: a
   bitmap font and a PNG encoder over `node:zlib`. Slider backgrounds must
   be PNG files that are not interlaced (about twice the puzzle's size is
-  plenty).
+  plenty), unless you pass a `codec`: a `SliderImageCodec` over the image
+  library you already use, which reads JPEG, GIF, WebP or any other
+  background into RGBA bytes and may send the photo back as JPEG:
+
+  ```ts
+  import sharp from 'sharp';
+  import type { SliderImageCodec } from 'shieldon';
+
+  const codec: SliderImageCodec = {
+    decode: async (bytes) => {
+      const { data, info } = await sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      return { width: info.width, height: info.height, data };
+    },
+    encode: async ({ width, height, data }) => ({
+      type: 'image/jpeg',
+      bytes: await sharp(data, { raw: { width, height, channels: 4 } })
+        .jpeg({ quality: 70 })
+        .toBuffer(),
+    }),
+  };
+
+  const slider = await SliderCaptcha.create(secret, counters, clock, {
+    backgrounds: ['/var/lib/myapp/puzzle.jpg'],
+    codec,
+  });
+  ```
+
+  A background the codec reads is decoded once per process and not kept
+  in `cacheDirectory`.
+
 - reCAPTCHA and Turnstile verify through `FetchFormPoster` over the global
   `fetch`, with a timeout and redirects refused. With `ReCaptchaV3`, a
   visitor scored under `minScore` (0.5) has no puzzle to fall back on, so

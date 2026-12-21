@@ -6,7 +6,7 @@ import { InvalidArgumentError, RuntimeError } from '../errors.js';
 import { IpAddress } from '../net/ip-address.js';
 import { IpRange } from '../net/ip-range.js';
 import { RESERVED_RANGES } from '../net/special-purpose.js';
-import { isPhpArray, phpGet, phpValues, rtrim, trim } from '../support/php.js';
+import { isPhpArray, jsonText, phpGet, phpValues, rtrim, trim } from '../support/php.js';
 import { shipped as aws } from './edge-ranges/aws.js';
 import { shipped as azure } from './edge-ranges/azure.js';
 import { shipped as cloudflare } from './edge-ranges/cloudflare.js';
@@ -308,9 +308,9 @@ export class EdgeRanges {
     let data: unknown = null;
 
     try {
-      data = JSON.parse(await readFile(file, 'utf8'));
+      data = JSON.parse(jsonText(await readFile(file)) ?? '');
     } catch {
-      // Unreadable or not JSON: not a list of ranges, as fromArray() says.
+      // Unreadable or not JSON (or not UTF-8): not a list of ranges, as fromArray() says.
     }
 
     return EdgeRanges.fromArray(edge, data);

@@ -19,6 +19,54 @@ import { SLIDER_SCRIPT } from './scripts/slider.js';
 import { between, postedString, randomHex, secretBytes, signature } from './signed-token.js';
 import { SLIDER_STYLES } from './styles/slider.js';
 
+/** A picture as RGBA bytes: four a pixel (red, green, blue, alpha 255 opaque), row by row from the top left. */
+export interface SliderImage {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8Array;
+}
+
+/**
+ * Reads, and optionally writes, the picture formats the built-in PNG code
+ * does not: PHP's GD reads JPEG, GIF and WebP backgrounds and sends a
+ * photo as JPEG. An adapter over the image library a site already uses
+ * (sharp, jimp, ...):
+ *
+ * ```ts
+ * const codec: SliderImageCodec = {
+ *   decode: async (bytes) => {
+ *     const { data, info } = await sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+ *     return { width: info.width, height: info.height, data };
+ *   },
+ *   encode: async ({ width, height, data }) => ({
+ *     type: 'image/jpeg',
+ *     bytes: await sharp(data, { raw: { width, height, channels: 4 } }).jpeg({ quality: 70 }).toBuffer(),
+ *   }),
+ * };
+ * ```
+ */
+export interface SliderImageCodec {
+  /**
+   * The picture in a background file, or null (or a throw) when the
+   * codec does not read it. Called for each background the built-in PNG
+   * decoder does not take (not a PNG, or an interlaced one): once in
+   * create(), to check it, and once per process when it is first drawn.
+   */
+  decode(bytes: Uint8Array): SliderImage | null | Promise<SliderImage | null>;
+  /**
+   * The picture to send, cut from a background, with its MIME type
+   * ("image/jpeg"); without it a 256-colour PNG is sent. A drawn picture
+   * (no backgrounds) is always sent as PNG, as in PHP.
+   */
+  encode?(image: SliderImage): EncodedSliderImage | Promise<EncodedSliderImage>;
+}
+
+/** A picture encoded by a SliderImageCodec: its MIME type and bytes. */
+export interface EncodedSliderImage {
+  readonly type: string;
+  readonly bytes: Uint8Array;
+}
+
 /** The settings of a SliderCaptcha (PHP named arguments). */
 export interface SliderCaptchaOptions {
   /** The picture's width in pixels, 200 to 640; 320 by default. */
@@ -35,7 +83,8 @@ export interface SliderCaptchaOptions {
   minDuration?: number;
   /**
    * PNG files to cut the puzzle from (of at most MAX_BACKGROUND_PIXELS,
-   * not interlaced), cropped to fit; none draws a picture. Each is
+   * not interlaced), or files `codec` reads, cropped to fit; none draws
+   * a picture. Each is
    * decoded and scaled on the first form() that picks it, synchronously:
    * a large photo holds up the event loop for a moment then. Keep the
    * files near twice the puzzle's size, or set `cacheDirectory`, so the
@@ -54,6 +103,14 @@ export interface SliderCaptchaOptions {
    * default) keeps it in this process only.
    */
   cacheDirectory?: string | null;
+  /**
+   * Reads backgrounds that are not PNG files the package decodes (JPEG,
+   * GIF, WebP, interlaced PNG), and may encode the picture sent (as JPEG);
+   * null (the default) takes non-interlaced PNG files only. A background
+   * read by the codec is decoded once per process, and not kept in
+   * `cacheDirectory`.
+   */
+  codec?: SliderImageCodec | null;
 }
 
 /** A pixel of the piece's column outside its shape: i, j and how far outside. */
@@ -274,6 +331,8 @@ export class SliderCaptcha implements CaptchaInterface, HasStyles {
 
   private readonly cacheDirectory: string | null;
 
+  private readonly codec: SliderImageCodec | null;
+
   /** The piece's tab radius. */
   private readonly tab: number;
 
@@ -298,6 +357,7 @@ export class SliderCaptcha implements CaptchaInterface, HasStyles {
     this.missWindow = options.missWindow;
     this.ipv6Prefix = options.ipv6Prefix;
     this.cacheDirectory = options.cacheDirectory;
+    this.codec = options.codec;
     this.tab = Math.trunc(options.pieceSize / 5);
     this.span = options.pieceSize + this.tab + 2 * PADDING;
     Object.freeze(this);
@@ -331,13 +391,14 @@ export class SliderCaptcha implements CaptchaInterface, HasStyles {
       missWindow: options.missWindow ?? 600,
       ipv6Prefix: options.ipv6Prefix ?? 64,
       cacheDirectory: options.cacheDirectory ?? null,
+      codec: options.codec ?? null,
     };
     const bytes = secretBytes(secret, 'The slider CAPTCHA secret must be at least 16 bytes long.');
 
     SliderCaptcha.assertOptions(settings);
 
     for (const file of settings.backgrounds) {
-      await SliderCaptcha.assertPicture(file);
+      await SliderCaptcha.assertPicture(file, settings.codec);
     }
 
     return new SliderCaptcha(bytes, counters, clock, settings);
@@ -634,28 +695,70 @@ export class SliderCaptcha implements CaptchaInterface, HasStyles {
   }
 
   /**
-   * Checks the file's header only, so a picture too large to decode is
-   * refused here and not on a visitor's page.
+   * Checks a PNG file's header only, so a picture too large to decode is
+   * refused here and not on a visitor's page; any other file is decoded
+   * with the codec, when there is one.
    *
    * @throws {InvalidArgumentError} when the file is not a PNG this
-   *   package decodes, or is too large.
+   *   package decodes nor a picture the codec reads, or is too large.
    */
-  private static async assertPicture(file: string): Promise<void> {
+  private static async assertPicture(file: string, codec: SliderImageCodec | null): Promise<void> {
     const header = await pngHeader(file);
+    const size =
+      header !== null && !header.interlaced
+        ? header
+        : codec === null
+          ? null
+          : await SliderCaptcha.decodeWith(codec, await quietly(readFile(file), null));
 
-    if (header === null || header.interlaced) {
+    if (size === null) {
       throw new InvalidArgumentError(
-        `The slider CAPTCHA background "${file}" must be a readable PNG file that is not interlaced.`,
+        codec === null
+          ? `The slider CAPTCHA background "${file}" must be a readable PNG file that is not interlaced.`
+          : `The slider CAPTCHA background "${file}" must be a readable PNG file that is not interlaced, or a picture the codec reads.`,
       );
     }
 
-    if (header.width * header.height > SliderCaptcha.MAX_BACKGROUND_PIXELS) {
+    if (size.width * size.height > SliderCaptcha.MAX_BACKGROUND_PIXELS) {
       throw new InvalidArgumentError(
-        `The slider CAPTCHA background "${file}" is ${String(header.width)}x${String(header.height)} pixels; at most ${String(
+        `The slider CAPTCHA background "${file}" is ${String(size.width)}x${String(size.height)} pixels; at most ${String(
           Math.trunc(SliderCaptcha.MAX_BACKGROUND_PIXELS / 1_000_000),
         )} megapixels are taken, since decoding a larger picture may not fit in memory. Scale it down, to about twice the puzzle's size.`,
       );
     }
+  }
+
+  /**
+   * The picture the codec reads in `bytes`, or null when it reads none
+   * (returns null, throws, or gives something that is not a picture of
+   * whole positive sides and four bytes a pixel).
+   */
+  private static async decodeWith(codec: SliderImageCodec, bytes: Uint8Array | null): Promise<SliderImage | null> {
+    if (bytes === null) {
+      return null;
+    }
+
+    const image: unknown = await quietly(
+      Promise.resolve().then(() => codec.decode(bytes)),
+      null,
+    );
+
+    if (typeof image !== 'object' || image === null) {
+      return null;
+    }
+
+    const { width, height, data } = image as Partial<Record<keyof SliderImage, unknown>>;
+
+    return typeof width === 'number' &&
+      typeof height === 'number' &&
+      Number.isSafeInteger(width) &&
+      Number.isSafeInteger(height) &&
+      width > 0 &&
+      height > 0 &&
+      data instanceof Uint8Array &&
+      data.length === width * height * 4
+      ? { width, height, data }
+      : null;
   }
 
   /**
@@ -729,6 +832,23 @@ export class SliderCaptcha implements CaptchaInterface, HasStyles {
       // Fainter, and of another shape (the piece turned upside down), so
       // a person sees at once which gap the piece fits.
       this.cut(picture, decoy[0], decoy[1], this.shape(true)[1], darken * 0.45, rimLight * 0.4, ...look);
+    }
+
+    if (this.backgrounds.length > 0 && this.codec?.encode !== undefined) {
+      const encoded: unknown = await this.codec.encode({
+        width: picture.width,
+        height: picture.height,
+        data: picture.toRgba(),
+      });
+      const { type, bytes } = (encoded ?? {}) as Partial<Record<keyof EncodedSliderImage, unknown>>;
+
+      if (typeof type !== 'string' || !/^image\/[a-z0-9][a-z0-9.+-]*$/i.test(type) || !(bytes instanceof Uint8Array)) {
+        throw new RuntimeError(
+          'The slider CAPTCHA codec must encode a picture as { type: "image/...", bytes: Uint8Array }.',
+        );
+      }
+
+      return [bytes, type, encodePng(piece, true)];
     }
 
     return [encodePalettePng(picture), 'image/png', encodePng(piece, true)];
@@ -954,12 +1074,12 @@ export class SliderCaptcha implements CaptchaInterface, HasStyles {
   private async load(file: string, real: string, stamp: string): Promise<Bitmap> {
     const header = await pngHeader(real);
 
-    if (header !== null && header.width * header.height > SliderCaptcha.MAX_BACKGROUND_PIXELS) {
-      throw new RuntimeError(
-        `The slider CAPTCHA background "${file}" is now ${String(header.width)}x${String(header.height)} pixels, more than the ${String(
-          Math.trunc(SliderCaptcha.MAX_BACKGROUND_PIXELS / 1_000_000),
-        )} megapixels taken.`,
-      );
+    if ((header === null || header.interlaced) && this.codec !== null) {
+      return this.loadWithCodec(file, real, this.codec);
+    }
+
+    if (header !== null) {
+      SliderCaptcha.assertNotGrown(file, header);
     }
 
     const [sourceWidth, sourceHeight] = header === null ? [0, 0] : [header.width, header.height];
@@ -992,6 +1112,44 @@ export class SliderCaptcha implements CaptchaInterface, HasStyles {
     }
 
     return scaled;
+  }
+
+  /**
+   * Decodes a background with the codec and scales it, once per process:
+   * the size of a picture the codec reads is known only once it is
+   * decoded, so no copy is kept in `cacheDirectory`.
+   *
+   * @throws {RuntimeError} when the file is now too large or cannot be decoded.
+   */
+  private async loadWithCodec(file: string, real: string, codec: SliderImageCodec): Promise<Bitmap> {
+    const image = await SliderCaptcha.decodeWith(codec, await quietly(readFile(real), null));
+
+    if (image === null) {
+      throw new RuntimeError(`The slider CAPTCHA background "${file}" cannot be decoded.`);
+    }
+
+    SliderCaptcha.assertNotGrown(file, image);
+
+    const source = Bitmap.fromRgba(image.width, image.height, image.data);
+    const scale = Math.min(1.0, Math.max((2 * this.width) / source.width, (2 * this.height) / source.height));
+
+    return scale < 1.0
+      ? source.scaled(Math.max(1, Math.ceil(source.width * scale)), Math.max(1, Math.ceil(source.height * scale)))
+      : source;
+  }
+
+  /**
+   * @throws {RuntimeError} when a background has grown past
+   *   MAX_BACKGROUND_PIXELS since create() checked it.
+   */
+  private static assertNotGrown(file: string, size: { readonly width: number; readonly height: number }): void {
+    if (size.width * size.height > SliderCaptcha.MAX_BACKGROUND_PIXELS) {
+      throw new RuntimeError(
+        `The slider CAPTCHA background "${file}" is now ${String(size.width)}x${String(size.height)} pixels, more than the ${String(
+          Math.trunc(SliderCaptcha.MAX_BACKGROUND_PIXELS / 1_000_000),
+        )} megapixels taken.`,
+      );
+    }
   }
 
   /**

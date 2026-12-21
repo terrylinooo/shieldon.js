@@ -200,9 +200,17 @@ describe('EdgeRanges', () => {
     );
   });
 
-  it.each([
+  it.each<[string, string | Buffer]>([
     ['not a list', '7'],
     ['not JSON', '<?php return 7;'],
+    [
+      'not UTF-8',
+      Buffer.concat([
+        Buffer.from('{"updated":"'),
+        Buffer.from([0xff]),
+        Buffer.from('","source":"y","ranges":["173.245.48.0/20"]}'),
+      ]),
+    ],
     ['a bad range', JSON.stringify({ updated: 'x', source: 'y', ranges: ['nope'] })],
     ['no ranges', JSON.stringify({ updated: 'x', source: 'y' })],
   ])(

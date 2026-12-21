@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { chmod, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { chmod, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { RuntimeError } from '../errors.js';
+import { readRegularFile } from '../support/files.js';
+import { jsonText } from '../support/php.js';
 import type { InvalidTrapFileError } from './invalid-trap-file.js';
 import { TrapSet } from './trap-set.js';
 
@@ -110,12 +112,21 @@ export class TrapFile {
       return { set: null, problem: `larger than ${String(TrapFile.MAX_BYTES)} bytes` };
     }
 
-    let json: string;
+    // Only a regular file is read (PHP's is_file()): a FIFO or a device may block or never end.
+    const bytes = await readRegularFile(this.path);
 
-    try {
-      json = await readFile(this.path, 'utf8');
-    } catch {
+    if (bytes === null) {
       return { set: null, problem: 'cannot be read' };
+    }
+
+    // json_decode() refuses bytes that are not UTF-8 (JSON_ERROR_UTF8).
+    const json = jsonText(bytes);
+
+    if (json === null) {
+      return {
+        set: null,
+        problem: 'The trap file is not valid JSON: Malformed UTF-8 characters, possibly incorrectly encoded',
+      };
     }
 
     try {

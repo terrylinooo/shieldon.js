@@ -139,6 +139,21 @@ describe('FetchEdgeHttp', () => {
     expect(response.body).toBe('{"a":1}éé');
   });
 
+  it('holds no JSON in an answer that is not UTF-8 or starts with a BOM, as json_decode() refuses them', async () => {
+    const send = (body: Uint8Array | string) =>
+      edgeHttp(new FakeHttpClient(() => new Response(body, { status: 200 }))).send('Cloudflare', 'GET', 'https://x/');
+    const broken = await send(new Uint8Array([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d]));
+    const bom = await send('\uFEFF{"a":1}');
+    const fine = await send('{"a":"\uFFFD"}');
+
+    expect(broken.body).toBe('{"a":"\uFFFD"}');
+    expect(broken.status).toBe(200);
+    expect(broken.json()).toBeNull();
+    expect(bom.body).toBe('\uFEFF{"a":1}');
+    expect(bom.json()).toBeNull();
+    expect(fine.json()).toEqual({ a: '\uFFFD' });
+  });
+
   it('refuses an answer longer than it reads', async () => {
     let cancelled = false;
     const big = new Uint8Array(FetchEdgeHttp.MAX_BODY).fill(0x61);

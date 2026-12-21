@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { Timestamp } from '../../src/clock/timestamp.js';
 import { AccessToken } from '../../src/edge/access-token.js';
 import { EdgeEntry } from '../../src/edge/edge-entry.js';
@@ -9,11 +9,14 @@ import { EdgeSet } from '../../src/edge/edge-set.js';
 import { EdgeSyncFailedError } from '../../src/edge/edge-sync-failed.js';
 import { EdgeSyncRecord } from '../../src/edge/edge-sync-record.js';
 import { EdgeSyncResult } from '../../src/edge/edge-sync-result.js';
+import { FetchEdgeHttp } from '../../src/edge/fetch-edge-http.js';
 import { InvalidEdgeSettingError } from '../../src/edge/invalid-edge-setting.js';
+import { MAX_TIMER_MILLIS, sleepPause, timerPause } from '../../src/edge/pause.js';
 import { IpFamily } from '../../src/enums/ip-family.js';
 import { Reason } from '../../src/enums/reason.js';
 import { InvalidArgumentError, RuntimeError } from '../../src/errors.js';
 import { Rule } from '../../src/rules/rule.js';
+import { EdgeStateValues } from '../../src/storage/edge-state-values.js';
 
 /** What `run` writes to standard error (PHP's error log). */
 async function errorLogOf(run: () => unknown): Promise<string> {
@@ -260,6 +263,17 @@ describe('edge values', () => {
     expect(new EdgeSyncRecord('a', 'A', at).added).toBe(0);
   });
 
+  it('keeps the exclusion counts a store holds by any name, as PHP types them array<string, int>', () => {
+    const excluded = EdgeStateValues.decodeExcluded('{"reserved":1,"from_a_newer_version":2}');
+    const record = new EdgeSyncRecord('cf', 'Cloudflare', new Date(0), { excluded });
+
+    expect(record.excluded).toEqual({ reserved: 1, from_a_newer_version: 2 });
+    expectTypeOf(record.excluded).toEqualTypeOf<Readonly<Record<string, number>>>();
+    expectTypeOf(
+      EdgeSyncRecord.fromResult(new EdgeSyncResult('cf', 'Cloudflare', true), new Date(0)).excluded,
+    ).toEqualTypeOf<Readonly<Record<string, number>>>();
+  });
+
   it('reads and writes the JSON the providers speak', () => {
     expect(EdgeJson.dig({ a: { b: null } }, 'a', 'b')).toBeNull();
     expect(EdgeJson.dig({ a: [1] }, 'a', '0')).toBe(1);
@@ -270,5 +284,32 @@ describe('edge values', () => {
     expect(EdgeJson.strings({ 0: 'a' })).toEqual(['a']);
     expect(EdgeJson.strings(['a', 1])).toBeNull();
     expect(EdgeJson.strings('a')).toBeNull();
+  });
+});
+
+describe("the drivers' pause", () => {
+  it('waits a pause longer than one Node timer takes in steps, so it lasts as long as asked', async () => {
+    const steps: number[] = [];
+    const pause = timerPause((millis) => {
+      steps.push(millis);
+
+      return Promise.resolve();
+    });
+
+    await pause(0);
+    await pause(250);
+    await pause(MAX_TIMER_MILLIS);
+    await pause(2 * MAX_TIMER_MILLIS + 5);
+
+    expect(steps).toEqual([0, 250, MAX_TIMER_MILLIS, MAX_TIMER_MILLIS, MAX_TIMER_MILLIS, 5]);
+    expect(FetchEdgeHttp.MAX_TIMEOUT).toBe(MAX_TIMER_MILLIS);
+  });
+
+  it('sleeps on a timer by default', async () => {
+    const started = performance.now();
+
+    await sleepPause(20);
+
+    expect(performance.now() - started).toBeGreaterThanOrEqual(15);
   });
 });

@@ -38,8 +38,10 @@ describe('coverage edges', () => {
     mkdirSync(root, { recursive: true, mode: 0o700 });
 
     const makeBackground = (name: string): string => {
-      const picture = new Bitmap(800, 400);
-      picture.fillRect(0, 0, 799, 399, rgba(12, 110, 109));
+      // Just over twice the puzzle (640x320), so it is scaled and kept; no
+      // larger, as encoding and decoding in pure TypeScript is slow under coverage.
+      const picture = new Bitmap(700, 350);
+      picture.fillRect(0, 0, 699, 349, rgba(12, 110, 109));
       const file = join(root, name);
       writeFileSync(file, encodePng(picture, false));
 
@@ -63,7 +65,7 @@ describe('coverage edges', () => {
     const pngs = (directory: string): string[] => readdirSync(directory).filter((name) => name.endsWith('.png'));
 
     try {
-      // 1. The first render scales 800x400 to 640x320 and keeps the copy in the cache directory.
+      // 1. The first render scales 700x350 to 640x320 and keeps the copy in the cache directory.
       const cacheDirectory = join(root, 'cache');
       const first = makeBackground('bg1.png');
 
@@ -100,5 +102,5 @@ describe('coverage edges', () => {
       forgetSliderBackgrounds();
       rmSync(root, { recursive: true, force: true });
     }
-  }, 30_000); // Decodes and scales several 800x400 PNGs in pure JS; slow under coverage.
+  });
 });

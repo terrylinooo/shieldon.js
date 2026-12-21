@@ -1,5 +1,4 @@
 import { Timestamp } from '../clock/timestamp.js';
-import type { EdgeExclusionCounts } from './desired-set.js';
 import type { EdgeSyncResult } from './edge-sync-result.js';
 
 /** What an EdgeSyncRecord holds besides the provider's names and the time. */
@@ -8,8 +7,12 @@ export interface EdgeSyncRecordOptions {
   removed?: number;
   unchanged?: number;
   duplicates?: number;
-  /** Bans left out, by EdgeExclusion value. */
-  excluded?: EdgeExclusionCounts;
+  /**
+   * Bans left out, by EdgeExclusion value. Any name, as PHP's
+   * `array<string, int>`: a record read back from a store holds what was
+   * stored, which another version may have written.
+   */
+  excluded?: Readonly<Record<string, number>>;
   overCap?: number;
   /** Safe to show (EdgeLog.describe()); null when the run succeeded. */
   error?: string | null;
@@ -33,7 +36,8 @@ export class EdgeSyncRecord {
 
   readonly duplicates: number;
 
-  readonly excluded: EdgeExclusionCounts;
+  /** Bans left out, by name (an EdgeExclusion value, or whatever the store holds). */
+  readonly excluded: Readonly<Record<string, number>>;
 
   readonly overCap: number;
 

@@ -92,7 +92,10 @@ The first release: the port of Shieldon 3.x Core, with a middleware for
     `ProofOfWorkCaptcha` and `SliderCaptcha`, each with its options type.
     `SliderCaptcha.create()` is async (it checks the backgrounds' headers)
     and the constructor is private; backgrounds must be PNG files that are
-    not interlaced, and pictures are sent as 256-colour PNG.
+    not interlaced, and pictures are sent as 256-colour PNG, unless a
+    `SliderImageCodec` (the `codec` option, with the `SliderImage` and
+    `EncodedSliderImage` types) reads other formats (JPEG, GIF, WebP) and
+    encodes the photo sent.
   - Provider drivers: `ReCaptcha` (v2), `ReCaptchaV3` (with
     `ReCaptchaV3Options`) and `Turnstile`, verified through any
     `FormPoster`.
@@ -128,12 +131,29 @@ The first release: the port of Shieldon 3.x Core, with a middleware for
     `InvalidAlertSettingError`.
   - `AlertKind` and `alertKindFromEvent()`, and the `AlertSender`,
     `AlertWriter` and `WebhookPoster` contracts.
-
-- Stage 7 edge firewalls, exported from the package root: `EdgeSync`,
-  `DesiredBlocklist`, `EdgeSafety`, `EdgeProviders` and the Cloudflare IP
-  list, AWS WAF IP set, Google Cloud Armor address group and Azure WAF
-  policy drivers over `FetchEdgeHttp` (no cloud SDK), with the sync
-  records and their `EdgeStateRepository`.
+- Stage 7 edge firewalls, exported from the package root:
+  - Sync: `EdgeSync` (pushes the blocklist to every configured provider
+    and records each run), `DesiredBlocklist` (and
+    `DesiredBlocklistOptions`), `DesiredSet` (and `EdgeExclusionCounts`),
+    `EdgeSafety` (and `EdgeSafetyOptions`), `EdgeEntry`, `EdgeSet` (and
+    `EdgeSetOptions`), `EdgeSyncResult` and `EdgeSyncRecord` (and their
+    options types), `EdgeLog` (and `EdgeReport`), `EdgeSyncFailedError`,
+    `InvalidEdgeSettingError`.
+  - Providers: `EdgeProviders` (and `EdgeBlocklistFactory`,
+    `EdgeProviderSettings`), with the drivers `CloudflareIpList`,
+    `AwsWafIpSets`, `GoogleAddressGroups` and `AzureWafPolicy` (each with
+    its options type) and their sign-ins `AwsSigV4`,
+    `GoogleServiceAccount`, `AzureClientCredentials` and `AccessToken`; no
+    cloud SDK.
+  - HTTP: `FetchEdgeHttp` (and `FetchEdgeHttpOptions`) over the global
+    `fetch` or any `HttpClient`, with a timeout and redirects refused;
+    `EdgeResponse` (and `EdgeJsonArray`); `EdgePause`, the wait between
+    polls a driver may be given.
+  - Storage: `InMemoryEdgeStateRepository` and `SqlEdgeStateRepository`
+    (the PHP PDO tables).
+  - Actions and events: `SyncEdge` (and `SyncEdgeOptions`) and the
+    `EdgeSynced` event.
+  - Contracts: `EdgeBlocklist`, `EdgeHttp`, `EdgeStateRepository`.
 - Stage 8 settings, actions and middleware, exported from the package root:
   - Settings: `Setting`, `SettingsSchema` (`defaults()`, `with()`,
     `EDGE_PROVIDERS`), `Settings` (`resolve()`, typed getters, `secret()`
@@ -148,7 +168,7 @@ The first release: the port of Shieldon 3.x Core, with a middleware for
     framework on Node's request and response: the rejection, CAPTCHA and
     queue pages (or JSON), the challenge form route with a safe return
     path and a per-client rate limit (`challengeLimit`, 10 posts a minute
-    by default), `verdictOf()`, and `PAGE_TEXTS` for translations.
+    by default, an IPv6 client counted by its /64), `verdictOf()`, and `PAGE_TEXTS` for translations.
   - The README and the documentation under `docs/`, with recipes for
     Express, Fastify, Koa, Hono, NestJS and Next.js.
 

@@ -397,3 +397,23 @@ describe('the MySQL and PostgreSQL statements', () => {
     }
   });
 });
+
+describe('the documented MySQL and PostgreSQL adapters', () => {
+  it.each([
+    ['mysql', "import mysql from 'mysql2/promise';", 'process.env.SHIELDON_TEST_MYSQL_URL'],
+    ['pgsql', "import pg from 'pg';", 'process.env.SHIELDON_TEST_PGSQL_URL'],
+  ])('are taken from docs/storage.md as written, on a pool of their own (%s)', (dialect, driver, url) => {
+    const module = TestDatabases.documentedAdapter(dialect);
+
+    expect(module.startsWith(`${driver}\nimport type { SqlConnection, SqlExecutor } from 'shieldon';\n`)).toBe(true);
+    expect(module).toContain(url);
+    expect(module).not.toContain('DATABASE_URL');
+    expect(module).toContain('\nexport default async () => {\n');
+    expect(module).toContain('  const connection: SqlConnection = {\n');
+    expect(module.endsWith('  return { ...connection, close: () => pool.end() };\n};\n')).toBe(true);
+  });
+
+  it('knows no adapter for another dialect', () => {
+    expect(() => TestDatabases.documentedAdapter('sqlite')).toThrow('No documented adapter for sqlite.');
+  });
+});

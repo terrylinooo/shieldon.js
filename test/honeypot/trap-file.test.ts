@@ -1,4 +1,5 @@
 import type * as FsPromises from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import {
@@ -100,6 +101,34 @@ describe('TrapFile', () => {
     expect(await new TrapFile(path).problem()).toBe('cannot be read');
     expect(await new TrapFile(path).exists()).toBe(false);
   });
+
+  it('refuses a file that is not UTF-8, as json_decode() does', async () => {
+    await new TrapFile(path).write(traps);
+    const json = await readFile(path, 'utf8');
+    // Bad bytes inside a JSON string: a lenient decode would read them as U+FFFD and parse.
+    const at = Buffer.byteLength(json.slice(0, json.indexOf('"generated_at"') + 1));
+    const bytes = Buffer.from(json);
+    bytes.set([0xff, 0xfe], at);
+    await writeFile(path, bytes);
+
+    expect(await new TrapFile(path).load()).toBeNull();
+    expect(await new TrapFile(path).problem()).toBe(
+      'The trap file is not valid JSON: Malformed UTF-8 characters, possibly incorrectly encoded',
+    );
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'refuses a FIFO or a device in place of the file at once, without reading it',
+    async () => {
+      const fifo = join(directory, 'traps.fifo');
+      execFileSync('mkfifo', [fifo]);
+
+      for (const at of [fifo, '/dev/zero']) {
+        expect(await new TrapFile(at).problem()).toBe('cannot be read');
+      }
+    },
+    5000,
+  );
 
   it('reads the file once while it stays the same', async () => {
     const file = new TrapFile(path);

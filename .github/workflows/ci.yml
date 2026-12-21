@@ -35,3 +35,52 @@ jobs:
       # Format, lint, type check, architecture, tests with the 100%
       # coverage gate and the build: the same script as locally.
       - run: sh scripts/check.sh
+
+  # The SQL stores on real MySQL and PostgreSQL servers, through the
+  # mysql2 and pg adapters docs/storage.md shows (test/fakes/test-databases.ts
+  # takes them from the page). The drivers are installed for this job only:
+  # the package has no dependency on them.
+  sql-servers:
+    runs-on: ubuntu-latest
+    name: SQL stores on MySQL and PostgreSQL
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: shieldon
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: shieldon
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm install --no-save mysql2 pg
+
+      - run: npx vitest run test/storage/sql/sql-stores.test.ts
+        env:
+          SHIELDON_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/shieldon?allowPublicKeyRetrieval=true
+          SHIELDON_TEST_PGSQL_URL: postgres://postgres:postgres@127.0.0.1:5432/shieldon

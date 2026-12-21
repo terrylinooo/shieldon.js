@@ -261,6 +261,49 @@ export class Bitmap {
     return copy;
   }
 
+  /**
+   * A picture from RGBA bytes (four a pixel, row by row from the top
+   * left, alpha 255 opaque), with GD's 7-bit alpha, as decodePng() makes.
+   *
+   * @throws {RangeError} when a side is not a positive whole number or
+   *   `data` is not four bytes a pixel.
+   */
+  static fromRgba(width: number, height: number, data: Uint8Array): Bitmap {
+    const image = new Bitmap(width, height);
+
+    if (data.length !== width * height * 4) {
+      throw new RangeError(
+        `A ${String(width)}x${String(height)} picture takes ${String(width * height * 4)} bytes of RGBA, ${String(data.length)} given.`,
+      );
+    }
+
+    for (let at = 0; at < image.pixels.length; at++) {
+      const i = at * 4;
+
+      image.pixels[at] = rgba(
+        data[i] ?? 0,
+        data[i + 1] ?? 0,
+        data[i + 2] ?? 0,
+        ALPHA_TRANSPARENT - ((data[i + 3] ?? 0) >> 1),
+      );
+    }
+
+    return image;
+  }
+
+  /** The picture as RGBA bytes, four a pixel, alpha 255 opaque (GD's 7-bit alpha widened as encodePng() does). */
+  toRgba(): Uint8Array {
+    const data = new Uint8Array(this.pixels.length * 4);
+
+    this.pixels.forEach((color, at) => {
+      const alpha = alphaOf(color);
+
+      data.set([redOf(color), greenOf(color), blueOf(color), 255 - ((alpha << 1) + (alpha >> 6))], at * 4);
+    });
+
+    return data;
+  }
+
   private contains(x: number, y: number): boolean {
     return x >= 0 && y >= 0 && x < this.width && y < this.height;
   }

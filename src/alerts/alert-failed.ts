@@ -1,5 +1,5 @@
 import { RuntimeError } from '../errors.js';
-import { byteLength, trim } from '../support/php.js';
+import { byteLength, jsonText, trim } from '../support/php.js';
 import { truncate } from './truncate.js';
 import { urlParts } from './webhook-url.js';
 
@@ -45,10 +45,10 @@ export class AlertFailedError extends RuntimeError {
    * Slack's one-line plain text. Anything in it that looks like a part of
    * `url` (the token, the webhook's secret path) is redacted.
    *
-   * @param body The answer's body, if it was read.
+   * @param body The answer's body, if it was read: text, or its bytes. Bytes that are not UTF-8 hold no JSON, as json_decode() refuses them, and are read as plain text with U+FFFD in place of the bad bytes.
    * @param url The URL the alert was posted to; a secret.
    */
-  static status(channel: string, status: number, body = '', url = ''): AlertFailedError {
+  static status(channel: string, status: number, body: string | Uint8Array = '', url = ''): AlertFailedError {
     const detail = AlertFailedError.detail(body, url);
 
     return new AlertFailedError(
@@ -57,12 +57,14 @@ export class AlertFailedError extends RuntimeError {
     );
   }
 
-  private static detail(body: string, url: string): string {
+  private static detail(answer: string | Uint8Array, url: string): string {
+    const strict = typeof answer === 'string' ? answer : jsonText(answer);
+    const body = strict ?? new TextDecoder().decode(answer as Uint8Array);
     let text = '';
     let json: unknown = undefined;
 
     try {
-      json = JSON.parse(body);
+      json = strict === null ? undefined : JSON.parse(strict);
     } catch {
       // Not JSON: plain text, or an error page.
     }

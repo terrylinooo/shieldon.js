@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { inspect } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { FrozenClock } from '../../src/clock/frozen-clock.js';
@@ -412,6 +413,18 @@ describe('GoogleAddressGroups', () => {
     }
 
     throw new Error('Not refused.');
+  });
+
+  it('sends a key RS256 cannot sign with unsigned, and reports the sign-in Google refuses', async () => {
+    const key = JSON.parse(FakeGoogleCloud.serviceAccountKey()) as Record<string, string>;
+    key['private_key'] = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
+    const account = new GoogleServiceAccount(JSON.stringify(key));
+
+    expect(account.assertion(1_765_000_000)).toMatch(/^[\w-]+\.[\w-]+\.$/);
+    await expectGoogleFailure(
+      () => account.accessToken(new FakeGoogleCloud(), new FrozenClock(1_765_000_000)),
+      'Google Cloud Armor could not sign in (HTTP 400): invalid_grant: Invalid JWT Signature.',
+    );
   });
 
   it('keeps the private key and the token out of var_dump() and serialize()', async () => {

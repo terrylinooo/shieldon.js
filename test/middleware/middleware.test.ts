@@ -282,6 +282,42 @@ describe('shieldonHandler', () => {
     expect((await post(`${base}/shieldon/challenge`, { answer: 'human' })).status).toBe(429);
   });
 
+  it('counts the challenge posts of an IPv6 client by its /64, or the prefix it is given', async () => {
+    const counters = new InMemoryCounterStore(clock);
+    const visitors = new VisitorFactory({ trustedProxies: ['127.0.0.1'] });
+    const limited = await serve(
+      shieldonHandler({ ...options, visitors, counters, challengeLimit: { attempts: 2, seconds: 60 } }, app),
+    );
+    const from = (ip: string) => post(`${limited}/shieldon/challenge`, { answer: 'robot' }, { 'x-forwarded-for': ip });
+
+    // Two addresses of one /64 share an allowance; another /64 has its own.
+    expect((await from('2001:db8:1:1::1')).status).toBe(422);
+    expect((await from('2001:db8:1:1::2')).status).toBe(422);
+    expect((await from('2001:db8:1:1:ffff::3')).status).toBe(429);
+    expect((await from('2001:db8:1:2::1')).status).toBe(422);
+    expect(await counters.get('shieldon:challenge:60:28333333:2001:db8:1:1::/64')).toBe(3);
+
+    const whole = await serve(
+      shieldonHandler(
+        { ...options, visitors, counters, challengeLimit: { attempts: 1, seconds: 60, ipv6Prefix: 128 } },
+        app,
+      ),
+    );
+
+    expect(
+      (await post(`${whole}/shieldon/challenge`, { answer: 'robot' }, { 'x-forwarded-for': '2001:db8:9::1' })).status,
+    ).toBe(422);
+    expect(
+      (await post(`${whole}/shieldon/challenge`, { answer: 'robot' }, { 'x-forwarded-for': '2001:db8:9::2' })).status,
+    ).toBe(422);
+
+    for (const ipv6Prefix of [0, 129, 1.5]) {
+      expect(() => new Shield({ firewall, challengeLimit: { attempts: 1, seconds: 60, ipv6Prefix } })).toThrow(
+        new InvalidArgumentError('The challenge limit takes an IPv6 prefix of 1 to 128 bits.'),
+      );
+    }
+  });
+
   it('lets a visitor solve the proof-of-work CAPTCHA through the middleware, bound to their IP address', async () => {
     const counters = new InMemoryCounterStore(clock);
     const pow = new ProofOfWorkCaptcha('a proof-of-work secret of 32 b..', counters, clock, { maxNumber: 1_000 });

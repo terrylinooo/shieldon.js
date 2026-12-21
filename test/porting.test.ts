@@ -2,14 +2,14 @@
  * Keeps the PORTING.md checklist honest: one row per PHP file, a TypeScript
  * target that follows the naming conventions, and the stage the stage plan
  * gives (rules in test/support/porting-plan.ts); and every Pest test of a
- * file marked done has a vitest test of the same name.
+ * file marked done has a vitest test of the same name in its target file.
  *
  * The PHP tree is read from test/fixtures/php-core.json, so these checks
  * run in CI too; with the PHP repository checked out (next to this one, or
  * at SHIELDON_PHP_DIR) the fixture is checked against it, and
  * SHIELDON_UPDATE_PHP_FIXTURE=1 rewrites it.
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -54,13 +54,32 @@ const RENAMED_TESTS: Readonly<Record<string, string>> = {
     'no JPEG encoder: photos are sent as PNG, as PHP does without JPEG in GD (PORTING.md #69); test/captcha/slider-captcha.test.ts "sends a photo as PNG when GD has no JPEG, and a drawn picture always"',
 };
 
-/** The names of every vitest test (not text in comments or other strings). */
-function vitestTestNames(): Set<string> {
-  return new Set(
-    readdirSync(join(root, 'test'), { withFileTypes: true, recursive: true })
-      .filter((entry) => entry.isFile() && entry.name.endsWith('.test.ts'))
-      .flatMap((entry) => vitestNames(readFileSync(join(entry.parentPath, entry.name), 'utf8'))),
-  );
+/**
+ * Pest tests ported under their own name, but to another vitest file than
+ * the one the checklist gives for their PHP file, because they test another
+ * subject. Each gives the file that holds the test.
+ */
+const MOVED_TESTS: Readonly<Record<string, string>> = {
+  'tests/Core/Components/ComponentTest.php: matches a glob with stars for any run of characters':
+    'test/components/glob.test.ts',
+  'tests/Core/Components/ComponentTest.php: stays fast on a long path whatever the pattern':
+    'test/components/glob.test.ts',
+  'tests/Core/CoverageEdgesTest.php: StageCost::rank orders costs from cheapest to dearest': 'test/enums/enums.test.ts',
+};
+
+/** The names of the vitest tests of one file (not text in comments or other strings), cached per file. */
+const testNamesCache = new Map<string, Set<string>>();
+
+function vitestTestNames(file: string): Set<string> {
+  let names = testNamesCache.get(file);
+
+  if (names === undefined) {
+    const path = join(root, file);
+    names = new Set(existsSync(path) ? vitestNames(readFileSync(path, 'utf8')) : []);
+    testNamesCache.set(file, names);
+  }
+
+  return names;
 }
 
 interface Row {
@@ -127,13 +146,13 @@ describe('PORTING.md checklist', () => {
     expect(fixture).toEqual(tree);
   });
 
-  it('ports every Pest test of a done PHP test file under its name', () => {
-    const names = vitestTestNames();
+  it('ports every Pest test of a done PHP test file under its name, in its target file', () => {
     const done = rows.filter((row) => row.status === 'done' && row.php.startsWith('tests/'));
     const missing = done.flatMap((row) =>
       (fixture.tests[row.php] ?? [])
-        .filter((name) => !names.has(name))
-        .map((name) => `${row.php}: ${name}`)
+        .map((name) => ({ name, key: `${row.php}: ${name}` }))
+        .filter(({ name, key }) => !vitestTestNames(MOVED_TESTS[key] ?? row.target).has(name))
+        .map(({ key }) => key)
         .filter((key) => RENAMED_TESTS[key] === undefined),
     );
 
@@ -141,12 +160,13 @@ describe('PORTING.md checklist', () => {
     expect(missing).toEqual([]);
   });
 
-  it('lists only renamed tests that exist', () => {
+  it('lists only renamed and moved tests that exist', () => {
     const all = new Set(
       Object.entries(fixture.tests).flatMap(([file, names]) => names.map((name) => `${file}: ${name}`)),
     );
 
     expect(Object.keys(RENAMED_TESTS).filter((key) => !all.has(key))).toEqual([]);
+    expect(Object.keys(MOVED_TESTS).filter((key) => !all.has(key))).toEqual([]);
   });
 
   it('plans a kebab-case .ts target under src/ or test/ for every file', () => {

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -215,6 +216,30 @@ describe('EdgeProviders', () => {
     expect((await edge(fromFile, 'google').read()).count()).toBe(0);
   });
 
+  it('refuses a key file that is not UTF-8, as json_decode() does', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gsa'));
+    const file = join(dir, 'key.json');
+    // Bad bytes in a field the key does not need: a lenient decode would read them as U+FFFD and accept the key.
+    const key = JSON.parse(FakeGoogleCloud.serviceAccountKey()) as Record<string, unknown>;
+    const json = Buffer.from(JSON.stringify({ ...key, note: '##' }));
+    json.set([0xff, 0xfe], json.indexOf('##'));
+    writeFileSync(file, json);
+
+    try {
+      const [edges, reported] = await reportedFrom(new FakeGoogleCloud(), {
+        google_credentials: file,
+        google_ipv4_group: 'shieldon-v4',
+      });
+
+      expect(edges.size).toBe(0);
+      expect(reported).toEqual([
+        ['google_credentials', 'google', "The Google credentials must be a service account's JSON key."],
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
   it('builds Azure WAF from its settings', async () => {
     const settings = { ...AZURE, azure_resource_group: 'rg-web' };
 
@@ -275,6 +300,12 @@ describe('EdgeProviders', () => {
       'google_credentials',
     ],
     [
+      'google key path a directory',
+      { google_credentials: tmpdir(), google_ipv4_group: 'shieldon-v4' },
+      'google',
+      'google_credentials',
+    ],
+    [
       'azure without secret',
       { azure_tenant_id: FakeAzure.TENANT, azure_client_id: FakeAzure.CLIENT },
       'azure',
@@ -312,5 +343,35 @@ describe('EdgeProviders', () => {
         expect(reported[0]?.[2]).not.toContain(secret);
       }
     },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'refuses a key path that is a FIFO or a device at once, without reading it',
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'gsa'));
+      const fifo = join(dir, 'key.fifo');
+      execFileSync('mkfifo', [fifo]);
+
+      try {
+        for (const path of [fifo, '/dev/zero']) {
+          const [edges, reported] = await reportedFrom(new FakeGoogleCloud(), {
+            google_credentials: path,
+            google_ipv4_group: 'shieldon-v4',
+          });
+
+          expect(edges.size).toBe(0);
+          expect(reported).toEqual([
+            [
+              'google_credentials',
+              'google',
+              "google_credentials must be a service account's JSON key or the path of a readable file holding it.",
+            ],
+          ]);
+        }
+      } finally {
+        rmSync(dir, { recursive: true });
+      }
+    },
+    5000,
   );
 });

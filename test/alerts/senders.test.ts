@@ -348,6 +348,19 @@ describe('alert senders', () => {
     expect((await failureOf(() => thrower.post('Slack', SLACK_URL, {}))).message).toBe('Slack could not be reached.');
   });
 
+  it('reads an error answer that is not UTF-8 as plain text, as json_decode() refuses it', async () => {
+    const body = new TextEncoder().encode('{"ok": false, "description": "Bad ##"}');
+    body.set([0xff, 0xfe], body.indexOf(0x23));
+    const error = await failureOf(() =>
+      webhookClient(new FakeHttpClient(() => new Response(body, { status: 400 }))).post('Telegram', SLACK_URL, {}),
+    );
+
+    expect(error.message).toBe('Telegram answered with HTTP 400: {"ok": false, "description": "Bad \uFFFD\uFFFD"}');
+    expect(AlertFailedError.status('Telegram', 400, new TextEncoder().encode('{"description": "Bad"}')).message).toBe(
+      'Telegram answered with HTTP 400: Bad',
+    );
+  });
+
   it('reads only the start of an error answer', async () => {
     // Read whole, the second line would make it a page rather than a one-line explanation.
     const body = `${'y'.repeat(FetchWebhookPoster.MAX_ERROR_BODY)}\nsecond line`;

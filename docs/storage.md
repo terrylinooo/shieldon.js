@@ -3,17 +3,17 @@
 [All documentation](README.md)
 
 The firewall keeps three kinds of data: the stored rules (bans and allows),
-the filter counters, and optionally the logs and the run-time settings.
-Each sits behind a contract (`RuleRepository`, `CounterStore`,
-`LogRepository`, `SettingsRepository`) with an in-memory implementation
-for tests and a single process, SQL implementations, and for the counters
-any cache.
+the filter counters, and optionally the logs, the run-time settings and
+the state of the edge sync. Each sits behind a contract (`RuleRepository`,
+`CounterStore`, `LogRepository`, `SettingsRepository`,
+`EdgeStateRepository`) with an in-memory implementation for tests and a
+single process, SQL implementations, and for the counters any cache.
 
 ## SQL stores
 
 The SQL stores (`SqlRuleRepository`, `SqlLogRepository`,
-`SqlSettingsRepository`, `SqlCounterStore`) use the tables of the PHP PDO
-stores, so a PHP and a Node application can share one database. SQLite is
+`SqlSettingsRepository`, `SqlCounterStore`, `SqlEdgeStateRepository`) use
+the tables of the PHP PDO stores, so a PHP and a Node application can share one database. SQLite is
 built in:
 
 ```ts
@@ -126,11 +126,14 @@ the processes of one host, or an adapter over Redis or Memcached.
 `FileCache.clear()` deletes only the files `FileCache` writes, so the
 directory may be shared with other files.
 
-The `mysql2` and `pg` adapters above are not yet run against real MySQL
-and PostgreSQL servers in CI; the SQL they get is checked statement by
-statement. To run the store contract tests on a server, point
+CI runs the store contract tests on real MySQL 8.4 and PostgreSQL 17
+servers through the `mysql2` and `pg` adapters above, taken from this page
+as written. To run them on your own server, install `mysql2` or `pg` and
+set `SHIELDON_TEST_MYSQL_URL` or `SHIELDON_TEST_PGSQL_URL` to a connection
+URL (the adapter above then runs on it), or point
 `SHIELDON_TEST_MYSQL_ADAPTER` or `SHIELDON_TEST_PGSQL_ADAPTER` at a module
-whose default export opens such a connection.
+whose default export opens a connection of your own. Without either, the
+tests run on SQLite only.
 
 ## Several processes and servers
 

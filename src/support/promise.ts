@@ -13,14 +13,25 @@ export function settle<T>(run: () => T): Promise<T> {
 
 /**
  * Run `tasks`, at most `limit` at a time, and resolve to their results in
- * order. Rejects with the first error; tasks already started still run.
+ * order. Rejects with the first error; once a task has failed no other
+ * task starts, and the tasks already started run to their end.
  */
 export async function limited<T>(tasks: readonly (() => Promise<T>)[], limit: number): Promise<T[]> {
   const results = new Array<T>(tasks.length);
   const queue = tasks.entries();
+  let failed = false;
   const worker = async (): Promise<void> => {
     for (const [index, task] of queue) {
-      results[index] = await task();
+      if (failed) {
+        return;
+      }
+
+      try {
+        results[index] = await task();
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
     }
   };
 

@@ -146,6 +146,23 @@ export function assertInt(value: number, name: string): void {
   }
 }
 
+/** Refuses bytes that are not UTF-8, and keeps a leading BOM. */
+const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+/**
+ * Bytes to be read as JSON, as text, or null when they are not UTF-8:
+ * PHP's json_decode() refuses such a string (JSON_ERROR_UTF8), where a
+ * lenient decode would turn the bad bytes into U+FFFD and parse. A
+ * leading BOM is kept, so JSON.parse() refuses it as json_decode() does.
+ */
+export function jsonText(bytes: Uint8Array): string | null {
+  try {
+    return STRICT_UTF8.decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
 /** Keeps a leading BOM: rawurldecode() returns its bytes, it does not strip them. */
 const UTF8 = new TextDecoder('utf-8', { ignoreBOM: true });
 

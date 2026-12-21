@@ -130,8 +130,16 @@ export class GoogleServiceAccount {
         exp: issuedAt + GoogleServiceAccount.LIFETIME,
       }),
     );
-    // The key was read when the account was built.
-    const signature = createSign('RSA-SHA256').update(`${header}.${claims}`).sign(this.privateKey.reveal());
+    // The key was read when the account was built; a signature that
+    // still fails (a key RS256 cannot sign with, such as Ed25519) comes
+    // out empty, as PHP's openssl_sign() leaves it, and Google refuses it.
+    let signature: Uint8Array = new Uint8Array();
+
+    try {
+      signature = createSign('RSA-SHA256').update(`${header}.${claims}`).sign(this.privateKey.reveal());
+    } catch {
+      // Sent unsigned; Google's refusal is the error.
+    }
 
     return `${header}.${claims}.${base64url(signature)}`;
   }

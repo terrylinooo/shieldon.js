@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import type { EdgeBlocklist } from '../contracts/edge-blocklist.js';
 import type { EdgeHttp } from '../contracts/edge-http.js';
 import { AwsWafScope } from '../enums/aws-waf-scope.js';
@@ -7,7 +6,8 @@ import { AzureWafPolicyType } from '../enums/azure-waf-policy-type.js';
 import { RuntimeError } from '../errors.js';
 import { entriesOf } from '../support/entries.js';
 import { enumTryFrom } from '../support/enum.js';
-import { asciiLower, asciiUpper, trim } from '../support/php.js';
+import { readRegularFile } from '../support/files.js';
+import { asciiLower, asciiUpper, jsonText, trim } from '../support/php.js';
 import { AwsWafIpSets } from './aws-waf-ip-sets.js';
 import { AzureClientCredentials } from './azure-client-credentials.js';
 import { AzureWafPolicy } from './azure-waf-policy.js';
@@ -249,16 +249,25 @@ export class EdgeProviders {
     );
   }
 
+  /**
+   * The text of a key file, or '' when `path` is not a readable regular
+   * file (PHP's is_file() && is_readable()). Bytes that are not UTF-8
+   * give a lone U+FFFD, which is not JSON: json_decode() refuses them, so
+   * GoogleServiceAccount refuses the key, where a lenient decode could
+   * read it with U+FFFD in place of the bad bytes.
+   */
+  private static async readKeyFile(path: string): Promise<string> {
+    const bytes = await readRegularFile(path);
+
+    return bytes === null ? '' : (jsonText(bytes) ?? '\uFFFD');
+  }
+
   private static async google(http: EdgeHttp, s: Values): Promise<EdgeBlocklist> {
     required(s, ['google_credentials'], 'The Google Cloud Armor edge needs google_credentials and an address group.');
     let key = value(s, 'google_credentials');
 
     if (!key.startsWith('{')) {
-      try {
-        key = await readFile(key, 'utf8');
-      } catch {
-        key = '';
-      }
+      key = await EdgeProviders.readKeyFile(key);
 
       if (key === '') {
         throw new InvalidEdgeSettingError(

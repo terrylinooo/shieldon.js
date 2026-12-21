@@ -10,7 +10,13 @@ import { alphaOf, type Bitmap, blueOf, greenOf, redOf, rgba } from '../../src/ca
 import { decodePng, readPngHeader } from '../../src/captcha/raster/png.js';
 import type * as PngModule from '../../src/captcha/raster/png.js';
 import { signature } from '../../src/captcha/signed-token.js';
-import { SliderCaptcha, forgetSliderBackgrounds, type SliderCaptchaOptions } from '../../src/captcha/slider-captcha.js';
+import {
+  SliderCaptcha,
+  forgetSliderBackgrounds,
+  type SliderCaptchaOptions,
+  type SliderImage,
+  type SliderImageCodec,
+} from '../../src/captcha/slider-captcha.js';
 import { FrozenClock } from '../../src/clock/frozen-clock.js';
 import type { CounterStore } from '../../src/contracts/counter-store.js';
 import { InvalidArgumentError, RuntimeError } from '../../src/errors.js';
@@ -166,6 +172,14 @@ function solidPng(width: number, height: number, rgb: number): Buffer {
   ]);
 }
 
+/**
+ * A background larger than twice the default puzzle (640x320) and than
+ * twice a 400-pixel-wide one, so it is scaled down and its copy kept; no
+ * larger, as decoding and scaling in pure TypeScript is slow under
+ * coverage.
+ */
+const LARGE = [900, 450] as const;
+
 /** A picture of one colour in a temporary PNG file. */
 function sliderBackground(width: number, height: number, rgb = 0xc81e1e): string {
   const file = temporary('slider-', '.png');
@@ -173,6 +187,57 @@ function sliderBackground(width: number, height: number, rgb = 0xc81e1e): string
   writeFileSync(file, solidPng(width, height, rgb));
 
   return file;
+}
+
+/**
+ * A file in a made-up format only `fakeCodec` reads: "FAKE", the width and
+ * height (16 bits each) and one RGB colour.
+ */
+function fakePicture(width: number, height: number, rgb = 0x1e1ec8, file = temporary('slider-', '.fake')): string {
+  const bytes = Buffer.alloc(11);
+
+  bytes.write('FAKE', 0, 'latin1');
+  bytes.writeUInt16BE(width, 4);
+  bytes.writeUInt16BE(height, 6);
+  bytes.set([(rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff], 8);
+  writeFileSync(file, bytes);
+
+  return file;
+}
+
+/** A codec of the made-up format, whose calls are counted and encoded pictures kept. */
+function fakeCodec(encode = false): SliderImageCodec & { decoded: number; encoded: SliderImage[] } {
+  const codec = {
+    decoded: 0,
+    encoded: [] as SliderImage[],
+    decode: (bytes: Uint8Array): SliderImage | null => {
+      codec.decoded += 1;
+      const buffer = Buffer.from(bytes);
+
+      if (buffer.subarray(0, 4).toString('latin1') !== 'FAKE') {
+        return null;
+      }
+
+      const [width, height] = [buffer.readUInt16BE(4), buffer.readUInt16BE(6)];
+      const data = new Uint8Array(width * height * 4);
+
+      for (let at = 0; at < data.length; at += 4) {
+        data.set([buffer[8] ?? 0, buffer[9] ?? 0, buffer[10] ?? 0, 255], at);
+      }
+
+      return { width, height, data };
+    },
+  };
+
+  return encode
+    ? Object.assign(codec, {
+        encode: (image: SliderImage) => {
+          codec.encoded.push(image);
+
+          return { type: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) };
+        },
+      })
+    : codec;
 }
 
 /** Overwrite a file with a PNG of one colour. */
@@ -229,10 +294,9 @@ function files(directory: string): string[] {
   return readdirSync(directory).sort();
 }
 
-// Several cases decode and scale large pictures (2000x1000 and more): under
-// the parallel load of the whole suite, or on a 2-vCPU CI runner, one can
-// pass the default 5 s with nothing wrong.
-describe('SliderCaptcha', { timeout: 30_000 }, () => {
+// The backgrounds are kept small (LARGE); vitest.config.ts gives every test
+// room for a slow CI runner.
+describe('SliderCaptcha', () => {
   let clock: FrozenClock;
   let counters: InMemoryCounterStore;
   let captcha: SliderCaptcha;
@@ -605,6 +669,146 @@ describe('SliderCaptcha', { timeout: 30_000 }, () => {
     );
   });
 
+  it.each([
+    ['larger and wider', 1200, 300],
+    ['smaller and taller', 100, 300],
+  ])('cuts the puzzle from a picture the codec reads, cropped to cover it (%s)', async (_name, width, height) => {
+    const codec = fakeCodec();
+    const photo = await make({ backgrounds: [fakePicture(width, height)], codec });
+    const html = await photo.form(visitor, new FormOptions());
+    const picture = decoded(sliderImages(html)[0]);
+    const corner = picture.get(319, 159);
+
+    // Once in create(), once on the first form().
+    expect(codec.decoded).toBe(2);
+    expect([picture.width, picture.height]).toEqual([320, 160]);
+    expect(blueOf(corner)).toBeGreaterThan(185);
+    expect(redOf(corner)).toBeLessThan(45);
+    expect(await photo.verify(visitor, sliderInput(html))).toBe(true);
+
+    await photo.form(visitor, new FormOptions());
+    expect(codec.decoded).toBe(2);
+  });
+
+  it('decodes PNG files itself and an interlaced PNG with the codec', async () => {
+    const codec = fakeCodec();
+    const interlaced = sliderBackground(400, 200);
+    const bytes = readFileSync(interlaced);
+
+    bytes[28] = 1;
+    bytes.writeUInt32BE(crc32(bytes.subarray(12, 29)), 29);
+    writeFileSync(interlaced, bytes);
+
+    await make({ backgrounds: [sliderBackground(400, 200)], codec });
+    expect(codec.decoded).toBe(0);
+
+    await expect(make({ backgrounds: [interlaced], codec })).rejects.toThrow(
+      `The slider CAPTCHA background "${interlaced}" must be a readable PNG file that is not interlaced, or a picture the codec reads.`,
+    );
+    expect(codec.decoded).toBe(1);
+  });
+
+  it.each<[string, SliderImageCodec['decode']]>([
+    ['returns null', () => null],
+    [
+      'throws',
+      () => {
+        throw new Error('unsupported');
+      },
+    ],
+    ['rejects', () => Promise.reject(new Error('unsupported'))],
+    ['gives no picture', () => 'picture' as unknown as SliderImage],
+    ['gives too few bytes', () => ({ width: 2, height: 2, data: new Uint8Array(15) })],
+    ['gives a side of zero', () => ({ width: 0, height: 2, data: new Uint8Array() })],
+    ['gives a fractional side', () => ({ width: 1.5, height: 2, data: new Uint8Array(12) })],
+    ['gives a string side', () => ({ width: '2', height: 2, data: new Uint8Array(16) }) as unknown as SliderImage],
+    ['gives no bytes', () => ({ width: 1, height: 1, data: [0, 0, 0, 255] }) as unknown as SliderImage],
+  ])('refuses a background the codec cannot read (it %s)', async (_name, decode) => {
+    const file = fakePicture(400, 200);
+
+    await expect(make({ backgrounds: [file], codec: { decode } })).rejects.toThrow(
+      `The slider CAPTCHA background "${file}" must be a readable PNG file that is not interlaced, or a picture the codec reads.`,
+    );
+  });
+
+  it('refuses a missing file without calling the codec', async () => {
+    const codec = fakeCodec();
+
+    await expect(make({ backgrounds: ['/nonexistent/picture.jpg'], codec })).rejects.toThrow(
+      'or a picture the codec reads.',
+    );
+    expect(codec.decoded).toBe(0);
+  });
+
+  it('refuses a picture the codec reads that is too large', async () => {
+    const decode = (): SliderImage => ({ width: 4000, height: 3001, data: new Uint8Array(4000 * 3001 * 4) });
+
+    await expect(make({ backgrounds: [fakePicture(1, 1)], codec: { decode } })).rejects.toThrow(
+      'is 4000x3001 pixels; at most 12 megapixels are taken',
+    );
+  });
+
+  it('refuses a picture the codec read at create() that has since changed past use', async () => {
+    const file = fakePicture(400, 200);
+    const photo = await make({ backgrounds: [file], codec: fakeCodec() });
+
+    writeFileSync(file, 'not a picture any more');
+    await expect(photo.form(visitor, new FormOptions())).rejects.toThrow(
+      new RuntimeError(`The slider CAPTCHA background "${file}" cannot be decoded.`),
+    );
+
+    let grown = false;
+    const growing = await make({
+      backgrounds: [fakePicture(400, 200, 0x1e1ec8, file)],
+      codec: {
+        decode: () => {
+          const [width, height] = grown ? [4000, 3001] : [400, 200];
+          grown = true;
+
+          return { width, height, data: new Uint8Array(width * height * 4) };
+        },
+      },
+    });
+
+    await expect(growing.form(visitor, new FormOptions())).rejects.toThrow(
+      `The slider CAPTCHA background "${file}" is now 4000x3001 pixels, more than the 12 megapixels taken.`,
+    );
+  });
+
+  it('sends a photo as the codec encodes it, and a drawn picture as PNG', async () => {
+    const codec = fakeCodec(true);
+    const photo = await make({ backgrounds: [fakePicture(640, 320)], codec });
+    const html = await photo.form(visitor, new FormOptions());
+
+    expect(html).toContain('<img class="shieldon-slider-picture" src="data:image/jpeg;base64,/9j/"');
+    expect(codec.encoded.map(({ width, height, data }) => [width, height, data.length])).toEqual([
+      [320, 160, 320 * 160 * 4],
+    ]);
+    // Opaque, as the picture is.
+    expect(codec.encoded[0]?.data[3]).toBe(255);
+    expect(await photo.verify(visitor, sliderInput(html))).toBe(true);
+
+    const drawn = await make({ codec });
+    const plain = await drawn.form(visitor, new FormOptions());
+
+    expect(plain).toContain('<img class="shieldon-slider-picture" src="data:image/png;base64,');
+    expect(codec.encoded).toHaveLength(1);
+  });
+
+  it.each<[string, unknown]>([
+    ['a type that is not an image', { type: 'text/html', bytes: new Uint8Array(1) }],
+    ['a type that breaks out of the attribute', { type: 'image/png" onerror="x', bytes: new Uint8Array(1) }],
+    ['no bytes', { type: 'image/jpeg', bytes: 'x' }],
+    ['nothing', null],
+  ])('refuses what the codec encodes when it is not a picture (%s)', async (_name, encoded) => {
+    const codec = { ...fakeCodec(), encode: () => encoded as { type: string; bytes: Uint8Array } };
+    const photo = await make({ backgrounds: [fakePicture(400, 200)], codec });
+
+    await expect(photo.form(visitor, new FormOptions())).rejects.toThrow(
+      new RuntimeError('The slider CAPTCHA codec must encode a picture as { type: "image/...", bytes: Uint8Array }.'),
+    );
+  });
+
   it.each<[string, SliderCaptchaOptions & { secret?: string }, string]>([
     ['a short secret', { secret: 's'.repeat(15) }, 'The slider CAPTCHA secret must be at least 16 bytes long.'],
     [
@@ -789,7 +993,7 @@ describe('SliderCaptcha', { timeout: 30_000 }, () => {
   });
 
   it('keeps no scaled copy on disk without a cache directory', async () => {
-    const file = sliderBackground(2000, 1000);
+    const file = sliderBackground(...LARGE);
     const copies = (): string[] => readdirSync(tmpdir()).filter((name) => /^shieldon-slider-.*\.png$/.test(name));
     const before = copies();
     const html = await (await make({ backgrounds: [file] })).form(visitor, new FormOptions());
@@ -799,14 +1003,14 @@ describe('SliderCaptcha', { timeout: 30_000 }, () => {
   });
 
   it("keeps a large background's scaled copy in the cache directory, for the user alone and for other processes", async () => {
-    const file = sliderBackground(2000, 1000);
+    const file = sliderBackground(...LARGE);
     const directory = sliderCacheDirectory();
     const cached = await make({ backgrounds: [file], cacheDirectory: `${directory}/` });
     const html = await cached.form(visitor, new FormOptions());
     const copies = files(directory);
     const copy = join(directory, copies[0] ?? '');
 
-    // Twice the picture's size covers 2000x1000 at 640x320.
+    // Twice the picture's size covers 900x450 at 640x320.
     expect(copies).toHaveLength(1);
     expect(copies[0]).toMatch(/^shieldon-slider-[a-f0-9]{24}-[a-f0-9]{16}\.png$/);
     expect(readPngHeader(readFileSync(copy))).toMatchObject({ width: 640, height: 320 });
@@ -824,10 +1028,10 @@ describe('SliderCaptcha', { timeout: 30_000 }, () => {
   });
 
   it.each([
-    ['larger', 4000, 2000],
+    ['larger', 1280, 640],
     ['a pixel off', 641, 320],
   ])('ignores a copy that is not the size of a scaled copy, and writes it again (%s)', async (_name, width, height) => {
-    const file = sliderBackground(2000, 1000);
+    const file = sliderBackground(...LARGE);
     const directory = sliderCacheDirectory();
 
     await (await make({ backgrounds: [file], cacheDirectory: directory })).form(visitor, new FormOptions());
@@ -841,7 +1045,7 @@ describe('SliderCaptcha', { timeout: 30_000 }, () => {
   });
 
   it('ignores a copy that is not a file, or not a PNG', async () => {
-    const file = sliderBackground(2000, 1000);
+    const file = sliderBackground(...LARGE);
     const directory = sliderCacheDirectory();
 
     await (await make({ backgrounds: [file], cacheDirectory: directory })).form(visitor, new FormOptions());
@@ -858,7 +1062,7 @@ describe('SliderCaptcha', { timeout: 30_000 }, () => {
 
   it.skipIf(process.geteuid?.() !== 0)('ignores a copy another user owns', async () => {
     const { chownSync } = await import('node:fs');
-    const file = sliderBackground(2000, 1000);
+    const file = sliderBackground(...LARGE);
     const directory = sliderCacheDirectory();
 
     await (await make({ backgrounds: [file], cacheDirectory: directory })).form(visitor, new FormOptions());
@@ -872,7 +1076,7 @@ describe('SliderCaptcha', { timeout: 30_000 }, () => {
   });
 
   it('makes a missing cache directory as a file cache would, and replaces the copy for another size, in a directory glob() would misread', async () => {
-    const file = sliderBackground(2000, 1000);
+    const file = sliderBackground(...LARGE);
     const parent = sliderCacheDirectory();
     // "[x]" is a pattern to glob(): it would match "x", not itself.
     const directory = join(parent, '[x]', 'slider');
@@ -902,7 +1106,7 @@ describe('SliderCaptcha', { timeout: 30_000 }, () => {
   });
 
   it("replaces the copy of a background's older version", async () => {
-    const file = sliderBackground(2000, 1000);
+    const file = sliderBackground(...LARGE);
     const directory = sliderCacheDirectory();
     const cached = await make({ backgrounds: [file], cacheDirectory: directory });
 
@@ -911,7 +1115,7 @@ describe('SliderCaptcha', { timeout: 30_000 }, () => {
     const old = files(directory);
 
     // A new version of the picture, of another colour.
-    paintFile(file, 2000, 1000, 0x1e1ec8);
+    paintFile(file, ...LARGE, 0x1e1ec8);
     utimesSync(file, new Date(), new Date(Date.now() + 10_000));
 
     const html = await cached.form(visitor, new FormOptions());
@@ -925,7 +1129,7 @@ describe('SliderCaptcha', { timeout: 30_000 }, () => {
   });
 
   it('still draws the puzzle when the copy cannot be written', async () => {
-    const file = sliderBackground(2000, 1000);
+    const file = sliderBackground(...LARGE);
     const parent = sliderCacheDirectory();
     const blocked = join(parent, 'a-file');
 

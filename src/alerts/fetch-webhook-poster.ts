@@ -135,9 +135,9 @@ export class FetchWebhookPoster implements WebhookPoster {
    * The start of the answer, at most MAX_ERROR_BODY bytes: an error page
    * may be large, and the request that caused the alert is waiting.
    */
-  private static async errorBody(response: Response): Promise<string> {
+  private static async errorBody(response: Response): Promise<Uint8Array> {
     if (response.body === null) {
-      return '';
+      return new Uint8Array();
     }
 
     try {
@@ -160,9 +160,9 @@ export class FetchWebhookPoster implements WebhookPoster {
 
       await reader.cancel();
 
-      return new TextDecoder().decode(Buffer.concat(chunks));
+      return Buffer.concat(chunks);
     } catch {
-      return '';
+      return new Uint8Array();
     }
   }
 }

@@ -158,7 +158,13 @@ export { ImageCaptcha, type ImageCaptchaOptions } from './captcha/image-captcha.
 export { ProofOfWorkCaptcha, type ProofOfWorkCaptchaOptions } from './captcha/proof-of-work-captcha.js';
 export { ReCaptcha } from './captcha/re-captcha.js';
 export { ReCaptchaV3, type ReCaptchaV3Options } from './captcha/re-captcha-v3.js';
-export { SliderCaptcha, type SliderCaptchaOptions } from './captcha/slider-captcha.js';
+export {
+  SliderCaptcha,
+  type EncodedSliderImage,
+  type SliderCaptchaOptions,
+  type SliderImage,
+  type SliderImageCodec,
+} from './captcha/slider-captcha.js';
 export { Turnstile } from './captcha/turnstile.js';
 
 // Alerts
@@ -268,8 +274,8 @@ export {
 export { AllowRevoked } from './events/allow-revoked.js';
 export { BanEscalated } from './events/ban-escalated.js';
 export { CaptchaPassed } from './events/captcha-passed.js';
-export { EdgeSynced } from './events/edge-synced.js';
 export { CountersReset } from './events/counters-reset.js';
+export { EdgeSynced } from './events/edge-synced.js';
 export { ExpiredPruned } from './events/expired-pruned.js';
 export { IpAllowed } from './events/ip-allowed.js';
 export { IpBanned } from './events/ip-banned.js';

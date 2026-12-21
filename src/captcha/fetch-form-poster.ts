@@ -1,7 +1,7 @@
 import type { FormPoster } from '../contracts/form-poster.js';
 import type { HttpClient } from '../contracts/http-client.js';
 import { InvalidArgumentError } from '../errors.js';
-import { urlEncode } from '../support/php.js';
+import { jsonText, urlEncode } from '../support/php.js';
 
 /** The settings of a FetchFormPoster. */
 export interface FetchFormPosterOptions {
@@ -93,7 +93,10 @@ export class FetchFormPoster implements FormPoster {
     return typeof data === 'object' && data !== null && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
   }
 
-  /** The answer's body as text, or null when it has none or is larger than MAX_BODY_BYTES. */
+  /**
+   * The answer's body as text, or null when it has none, is larger than
+   * MAX_BODY_BYTES or is not UTF-8 (json_decode() refuses it in PHP).
+   */
   private static async read(response: Response): Promise<string | null> {
     if (response.body === null) {
       return null;
@@ -101,15 +104,14 @@ export class FetchFormPoster implements FormPoster {
 
     // The DOM types leave the chunk's type open; a fetch body is bytes.
     const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-    const decoder = new TextDecoder();
+    const chunks: Uint8Array[] = [];
     let size = 0;
-    let text = '';
 
     for (;;) {
       const { done, value } = await reader.read();
 
       if (done) {
-        return text + decoder.decode();
+        return jsonText(Buffer.concat(chunks));
       }
 
       size += value.byteLength;
@@ -120,7 +122,7 @@ export class FetchFormPoster implements FormPoster {
         return null;
       }
 
-      text += decoder.decode(value, { stream: true });
+      chunks.push(value);
     }
   }
 }

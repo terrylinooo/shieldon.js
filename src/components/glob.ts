@@ -8,8 +8,6 @@
  * correct for "*" alone. Each search is at worst O(n·m) for a subject
  * of n characters and a piece of m, so a match is at worst O(n·p) for a
  * pattern of p characters.
- *
- * @internal Not exported from the package root.
  */
 export class Glob {
   static matches(pattern: string, subject: string): boolean {

@@ -10,6 +10,7 @@ import { EdgeResponse } from '../../src/edge/edge-response.js';
 import { EdgeSet } from '../../src/edge/edge-set.js';
 import { EdgeSync } from '../../src/edge/edge-sync.js';
 import { EdgeSyncFailedError } from '../../src/edge/edge-sync-failed.js';
+import { FetchEdgeHttp } from '../../src/edge/fetch-edge-http.js';
 import { InvalidEdgeSettingError } from '../../src/edge/invalid-edge-setting.js';
 import { AzureMatchVariable } from '../../src/enums/azure-match-variable.js';
 import { AzureWafPolicyType } from '../../src/enums/azure-waf-policy-type.js';
@@ -411,6 +412,27 @@ describe('AzureWafPolicy', () => {
     ],
   ])("reports Azure's errors (%s)", async (_name, answer, message) => {
     await expectAzureFailure(() => azureWaf(signedIn(() => answer)).read(), message);
+  });
+
+  it('refuses a policy whose answer is not UTF-8, as json_decode() does', async () => {
+    const policy = new TextEncoder().encode(
+      '{"etag": "e1", "properties": {"customRules": {"rules": []}, "note": "##"}}',
+    );
+    const at = policy.indexOf(0x23);
+    policy.set([0xff, 0xfe], at);
+    const http = new FetchEdgeHttp({
+      fetch: (url) =>
+        Promise.resolve(
+          url.includes('login')
+            ? new Response(`{"access_token": "${FakeAzure.TOKEN}", "expires_in": 3600}`)
+            : new Response(policy),
+        ),
+    });
+
+    await expectAzureFailure(
+      () => azureWaf(http).read(),
+      'Azure WAF gave an unexpected answer: a policy without properties.',
+    );
   });
 
   it('skips conditions of its rules that are not IP matches', async () => {

@@ -254,6 +254,36 @@ function mutableProperties(file: ts.SourceFile): string[] {
   });
 }
 
+/** The names of the top-level declarations of `file` that are exported and tagged `@internal` in their JSDoc. */
+function internalExports(file: ts.SourceFile): string[] {
+  const internal = (node: ts.Node): boolean => ts.getJSDocTags(node).some((tag) => tag.tagName.text === 'internal');
+
+  return file.statements.flatMap((statement) => {
+    if (!hasModifier(statement, ts.SyntaxKind.ExportKeyword)) {
+      return [];
+    }
+
+    if (ts.isVariableStatement(statement)) {
+      return internal(statement) ? statement.declarationList.declarations.map((item) => item.name.getText(file)) : [];
+    }
+
+    const name = (statement as ts.Node & { name?: ts.Node }).name;
+
+    return name !== undefined && ts.isIdentifier(name) && internal(statement) ? [name.text] : [];
+  });
+}
+
+/** The names `export { ... }` lists in `file` (the package entry re-exports by name only). */
+function namedExports(file: ts.SourceFile): string[] {
+  return file.statements.flatMap((statement) =>
+    ts.isExportDeclaration(statement) &&
+    statement.exportClause !== undefined &&
+    ts.isNamedExports(statement.exportClause)
+      ? statement.exportClause.elements.map((element) => element.name.text)
+      : [],
+  );
+}
+
 function folderFiles(folder: string): string[] {
   return sourceFiles(join(srcDir, folder));
 }
@@ -465,6 +495,51 @@ describe('architecture', () => {
     expect(pkg['type']).toBe('module');
     expect(pkg['main']).toBeUndefined();
     expect(pkg['exports']).toMatchObject({ '.': { types: './dist/index.d.ts', default: './dist/index.js' } });
+  });
+
+  it('exports nothing tagged @internal from the package root, and opens no other module of dist/', () => {
+    // @internal helpers (runStage, sleepPause, ...) are exported between
+    // modules and so appear in dist/**/*.d.ts; they stay private only
+    // while the package root does not re-export them and the exports map
+    // opens no path into dist/ but the entry.
+    const internal = sourceFiles(srcDir).flatMap((file) =>
+      internalExports(parse(file)).map((name) => `${relative(root, file)}: ${name}`),
+    );
+    const rootNames = new Set(namedExports(parse(join(srcDir, 'index.ts'))));
+    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { exports: Record<string, unknown> };
+
+    expect(internal.length).toBeGreaterThan(0);
+    expect(internal.filter((item) => rootNames.has(item.slice(item.indexOf(': ') + 2)))).toEqual([]);
+    expect(
+      Object.entries(pkg.exports).filter(([key, target]) => key !== '.' && JSON.stringify(target).includes('dist')),
+    ).toEqual([]);
+  });
+
+  it('the @internal check sees tagged exports and the names the entry re-exports', () => {
+    const file = ts.createSourceFile(
+      'x.ts',
+      [
+        '/** Shared. @internal */',
+        'export function a(): void {}',
+        '/** @internal */',
+        'export const b = 1, c = 2;',
+        '/** @internal */',
+        'export class D {}',
+        '/** Public. */',
+        'export class E {}',
+        '/** @internal */',
+        'function f(): void {}',
+        '/** @internal */',
+        'export type G = string;',
+        "export { H, type I } from './h.js';",
+        "export * from './j.js';",
+      ].join('\n'),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+
+    expect(internalExports(file)).toEqual(['a', 'b', 'c', 'D', 'G']);
+    expect(namedExports(file)).toEqual(['H', 'I']);
   });
 
   it('contracts are interfaces', () => {

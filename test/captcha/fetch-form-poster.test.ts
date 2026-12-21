@@ -48,6 +48,12 @@ describe('FetchFormPoster', () => {
     ['network error', new TypeError('fetch failed')],
     ['redirect refused by fetch', new TypeError('unexpected redirect')],
     ['no body', new Response(null, { status: 200 })],
+    // json_decode() refuses a string that is not UTF-8 (JSON_ERROR_UTF8), and a BOM.
+    [
+      'not UTF-8',
+      new Response(new Uint8Array([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d]), { status: 200 }),
+    ],
+    ['a BOM', new Response('\uFEFF{"success":true}', { status: 200 })],
     ['body over the limit', new Response(`{"a":"${'x'.repeat(FetchFormPoster.MAX_BODY_BYTES)}"}`, { status: 200 })],
   ])('returns null for errors, other statuses and bodies that are not JSON objects (%s)', async (_name, answer) => {
     expect(await new FetchFormPoster({ fetch: formClient(answer) }).post('https://example.com/verify', {})).toBeNull();
