@@ -1,0 +1,62 @@
+# Shieldon for JavaScript
+
+> Shieldon for JavaScript is an open-source (MIT) web application firewall (WAF) for JavaScript / TypeScript (Node.js 22.13+): the port of Shieldon 3.x Core. It runs inside your Node.js app as a node:http handler or a connect / Express middleware, with no runtime dependencies, and keeps the PHP package's detection, defaults, data formats and database schema.
+
+- Repository: https://github.com/terrylinooo/shieldon.js
+- Documentation: https://terrylinooo.github.io/shieldon.js/
+- npm: https://www.npmjs.com/package/shieldon
+- License: MIT
+- Author: Terry Lin (https://terryl.in)
+- Other languages: PHP (https://github.com/terrylinooo/shieldon), Python (https://github.com/terrylinooo/shieldon.py), Go (https://github.com/terrylinooo/shieldon.go)
+
+## Quick Install
+
+```bash
+npm install shieldon
+```
+
+## Getting Started
+
+- [Documentation Index](https://terrylinooo.github.io/shieldon.js/guide/): Overview of every guide.
+- [Installation](https://terrylinooo.github.io/shieldon.js/guide/installation.html): Requirements, the tables, the middleware, the client's address behind a CDN or a load balancer, the scheduled jobs.
+- [How It Works](https://terrylinooo.github.io/shieldon.js/guide/how-it-works.html): Layers, the inspection pipeline, verdicts, rules, filters, bans and events.
+- [Configuration](https://terrylinooo.github.io/shieldon.js/guide/configuration.html): The options of each stage, run-time settings, the actions that ban and allow, the visitor-facing pages and their translations.
+- [The Middleware](https://terrylinooo.github.io/shieldon.js/guide/middleware.html): shieldonHandler, shieldonMiddleware and Shield, every option, and the verdict of a request let through.
+- [Frameworks](https://terrylinooo.github.io/shieldon.js/guide/frameworks.html): Express, Fastify, Koa, Hono, NestJS and Next.js.
+
+## Protection
+
+- [Rule Components](https://terrylinooo.github.io/shieldon.js/guide/rule-components.html): The order of the stages, the order check, components built from data, trying a request.
+- [Honeypot](https://terrylinooo.github.io/shieldon.js/guide/honeypot.html): Decoy URLs hidden in your JavaScript that ban whoever requests one.
+- [Scanner Probes](https://terrylinooo.github.io/shieldon.js/guide/scanner-probes.html): Denying the paths vulnerability scanners try (/.env, /wp-login.php, ...) and banning those who keep trying.
+- [Cross-site Bans](https://terrylinooo.github.io/shieldon.js/guide/cross-site-bans.html): Why a request a browser made for another site is not banned by default, and the switch that bans it.
+- [JavaScript Cookie](https://terrylinooo.github.io/shieldon.js/guide/javascript-cookie.html): Challenging clients that run no JavaScript while keeping AJAX and API clients working.
+- [CAPTCHA](https://terrylinooo.github.io/shieldon.js/guide/captcha.html): Image, proof of work, slider puzzle, reCAPTCHA and Turnstile.
+
+## Operations
+
+- [Storage](https://terrylinooo.github.io/shieldon.js/guide/storage.html): SQLite through node:sqlite, MySQL, PostgreSQL and caches.
+- [Alerts](https://terrylinooo.github.io/shieldon.js/guide/alerts.html): Ban alerts on Slack, Discord and Telegram, with flood protection.
+- [Edge Firewalls](https://terrylinooo.github.io/shieldon.js/guide/edge-firewalls.html): Pushing permanent bans to Cloudflare, AWS WAF, Google Cloud Armor or Azure WAF.
+- [fail2ban](https://terrylinooo.github.io/shieldon.js/guide/fail2ban.html): Dropping banned addresses on a single server reached directly.
+- [Several Servers](https://terrylinooo.github.io/shieldon.js/guide/several-servers.html): What state lives where and what every process and server must share.
+- [Known Limitations](https://terrylinooo.github.io/shieldon.js/guide/known-limitations.html): Trade-offs to know about.
+- [Extending](https://terrylinooo.github.io/shieldon.js/guide/extending.html): Stages, CAPTCHA drivers, settings and stores of your own.
+
+## Localized Documentation (15 Languages)
+
+- English: https://terrylinooo.github.io/shieldon.js/
+- 繁體中文: https://terrylinooo.github.io/shieldon.js/zh-tw/
+- 简体中文: https://terrylinooo.github.io/shieldon.js/zh-cn/
+- 日本語: https://terrylinooo.github.io/shieldon.js/ja/
+- 한국어: https://terrylinooo.github.io/shieldon.js/ko/
+- Français: https://terrylinooo.github.io/shieldon.js/fr/
+- Deutsch: https://terrylinooo.github.io/shieldon.js/de/
+- Español: https://terrylinooo.github.io/shieldon.js/es/
+- Português: https://terrylinooo.github.io/shieldon.js/pt/
+- Italiano: https://terrylinooo.github.io/shieldon.js/it/
+- Русский: https://terrylinooo.github.io/shieldon.js/ru/
+- Türkçe: https://terrylinooo.github.io/shieldon.js/tr/
+- Tiếng Việt: https://terrylinooo.github.io/shieldon.js/vi/
+- Bahasa Indonesia: https://terrylinooo.github.io/shieldon.js/id/
+- العربية (RTL): https://terrylinooo.github.io/shieldon.js/ar/

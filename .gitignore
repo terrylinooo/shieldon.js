@@ -7,3 +7,8 @@ coverage/
 .env
 .env.*
 .cache/
+
+# Documentation site (docs/)
+docs/node_modules/
+docs/.vitepress/dist/
+docs/.vitepress/cache/

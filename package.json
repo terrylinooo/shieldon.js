@@ -40,7 +40,8 @@
     "LICENSE",
     "README.md",
     "CHANGELOG.md",
-    "docs"
+    "docs/guide",
+    "docs/images"
   ],
   "sideEffects": false,
   "engines": {

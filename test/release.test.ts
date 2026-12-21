@@ -29,11 +29,11 @@ interface PackageJson {
 
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as PackageJson;
 
-/** README.md and every page under docs/. */
+/** README.md and every page of the guide (docs/guide/; the rest of docs/ is the documentation site). */
 function documents(): [string, string][] {
-  const docs = readdirSync(join(root, 'docs'), { recursive: true, encoding: 'utf8' })
+  const docs = readdirSync(join(root, 'docs/guide'), { recursive: true, encoding: 'utf8' })
     .filter((name) => name.endsWith('.md'))
-    .map((name) => join('docs', name));
+    .map((name) => join('docs/guide', name));
 
   return ['README.md', ...docs].map((name) => [name, readFileSync(join(root, name), 'utf8')]);
 }
@@ -71,6 +71,13 @@ declare const db: import('shieldon').Database;
 declare const alerts: import('shieldon').SendBanAlerts;
 declare const res: import('node:http').ServerResponse;
 declare const config: { ipAllow: string[]; captchaSecret: string };
+declare const captcha: import('shieldon').CaptchaInterface;
+declare const resolve: import('shieldon').ResolveChallenge;
+declare const req: import('node:http').IncomingMessage;
+declare const channels: import('shieldon').AlertChannels;
+declare const traps: import('shieldon').TrapFile;
+declare const probes: import('shieldon').ProbeCatalogue;
+declare const layout: import('shieldon').PipelineLayout;
 declare const EventDispatcher: S['EventDispatcher'];
 declare const Firewall: S['Firewall'];
 declare const InspectionPipeline: S['InspectionPipeline'];
@@ -181,7 +188,7 @@ describe('release', () => {
     expect(pkg.peerDependencies ?? {}).toEqual({});
     expect(pkg.optionalDependencies ?? {}).toEqual({});
     expect(pkg.files).toEqual(
-      expect.arrayContaining(['dist', 'assets', 'LICENSE', 'README.md', 'CHANGELOG.md', 'docs']),
+      expect.arrayContaining(['dist', 'assets', 'LICENSE', 'README.md', 'CHANGELOG.md', 'docs/guide', 'docs/images']),
     );
     expect(Object.keys(pkg.exports)).toEqual(['.', './assets/*', './package.json']);
   });

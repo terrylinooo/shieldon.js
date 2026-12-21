@@ -37,7 +37,7 @@ jobs:
       - run: sh scripts/check.sh
 
   # The SQL stores on real MySQL and PostgreSQL servers, through the
-  # mysql2 and pg adapters docs/storage.md shows (test/fakes/test-databases.ts
+  # mysql2 and pg adapters docs/guide/storage.md shows (test/fakes/test-databases.ts
   # takes them from the page). The drivers are installed for this job only:
   # the package has no dependency on them.
   sql-servers:

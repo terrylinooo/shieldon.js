@@ -5,3 +5,5 @@ package-lock.json
 assets/
 test/fixtures/captcha/
 .cache/
+docs/.vitepress/cache/
+docs/.vitepress/dist/

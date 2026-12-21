@@ -12,7 +12,7 @@ export type TestConnection = SqlConnection & { close?: () => Promise<void> };
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
-/** The first line of the docs/storage.md code block of each dialect's adapter. */
+/** The first line of the docs/guide/storage.md code block of each dialect's adapter. */
 const DOCUMENTED: Readonly<Record<string, { first: string; driver: string }>> = {
   mysql: { first: '// mysql2', driver: 'mysql2' },
   pgsql: { first: '// pg:', driver: 'pg' },
@@ -24,7 +24,7 @@ const DOCUMENTED: Readonly<Record<string, { first: string; driver: string }>> = 
  * has no database driver of its own:
  *
  * - SHIELDON_TEST_{MYSQL,PGSQL}_URL, a connection URL, runs the adapter
- *   docs/storage.md shows (over mysql2 or pg, which must be installed),
+ *   docs/guide/storage.md shows (over mysql2 or pg, which must be installed),
  *   taken from the docs as written, so CI checks the documented code;
  * - SHIELDON_TEST_{MYSQL,PGSQL}_ADAPTER names a module of one's own whose
  *   default export opens a SqlConnection.
@@ -85,7 +85,7 @@ export class TestDatabases {
   }
 
   /**
-   * The adapter docs/storage.md shows for `dialect`, as a module whose
+   * The adapter docs/guide/storage.md shows for `dialect`, as a module whose
    * default export opens a new pool on the URL in SHIELDON_TEST_<DIALECT>_URL
    * (in place of DATABASE_URL), and closes it with the connection.
    */
@@ -96,13 +96,13 @@ export class TestDatabases {
       throw new Error(`No documented adapter for ${dialect}.`);
     }
 
-    const markdown = readFileSync(join(root, 'docs/storage.md'), 'utf8');
+    const markdown = readFileSync(join(root, 'docs/guide/storage.md'), 'utf8');
     const block = [...markdown.matchAll(/^```ts\n([\s\S]*?)^```$/gm)]
       .map((match) => match[1] ?? '')
       .find((code) => code.startsWith(documented.first));
 
     if (!block?.includes('process.env.DATABASE_URL')) {
-      throw new Error(`docs/storage.md shows no ${documented.driver} adapter on DATABASE_URL.`);
+      throw new Error(`docs/guide/storage.md shows no ${documented.driver} adapter on DATABASE_URL.`);
     }
 
     const lines = block

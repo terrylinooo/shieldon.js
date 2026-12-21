@@ -1,5 +1,5 @@
 /*
- * The server of docs/without-a-framework.md, wired the same way, so the
+ * The server of docs/guide/installation.md, wired the same way, so the
  * example there keeps working: only the database file, the clock and the
  * port differ. The first three cases are PHP's tests/Core/PlainPhpSetupTest.php
  * (they inspect through the Firewall, as the PHP front controller does);

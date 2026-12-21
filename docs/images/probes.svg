@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" width="1000" height="640" role="img" aria-labelledby="probes-title probes-desc">
+  <title id="probes-title">Scanner probes: how a probe reaches the firewall</title>
+  <desc id="probes-desc">Four requests. Shieldon's middleware runs before your router, so every request reaches the firewall first, whether a route of your app would answer it or not: GET /.env, which no route answers; GET /wp-login.php, which a catch-all route would take; and GET /backup, which a lookup route would answer with a 404. The scanner probes stage finds each path in the probe catalogue: the request is denied with a 403 logged as scan_probe, and the client is banned for a day at the third probe within 10 minutes. GET /info.php is a path your app serves: with AppRoutes (StaticAppRoutes or your router's matching), a path a route of yours answers is never a probe, so it goes on to your handler. The catalogue's groups are dotfiles, wordpress, db_admin, server_info, cms, frameworks, config_files, backups, webshells and devices; php_files is off by default. Every probe is denied; counting to 3 before the ban spares a person who followed one stale link. An internal address, or a browser's request made for another site, is denied but not banned by default.</desc>
+  <defs>
+    <marker id="probes-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#334155"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #0f172a; font-size: 12.5px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+    .title { font-size: 18px; font-weight: 700; }
+    .lead { font-size: 13px; fill: #475569; }
+    .sec { font-size: 13px; font-weight: 700; fill: #334155; letter-spacing: 0.06em; }
+    .t { font-size: 14px; font-weight: 700; }
+    .s { font-size: 12.5px; fill: #475569; }
+    .req { font-size: 13px; font-weight: 700; fill: #ffffff; }
+    .code { font-size: 12.5px; fill: #334155; }
+    .lab { font-size: 12.5px; font-weight: 700; fill: #334155; }
+    .c { text-anchor: middle; }
+  </style>
+
+  <rect x="0.5" y="0.5" width="999" height="639" rx="20" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="32" y="42" class="title">Scanner probes: how a probe reaches the firewall</text>
+  <text x="32" y="64" class="lead">Shieldon's middleware runs before your router, so the firewall sees every request, whether a route answers it or not.</text>
+
+  <text x="32" y="106" class="sec">REQUEST</text>
+  <text x="262" y="106" class="sec">SHIELDON'S MIDDLEWARE</text>
+  <text x="520" y="106" class="sec">THE FIREWALL</text>
+  <text x="800" y="106" class="sec">YOUR ROUTER</text>
+
+  <rect x="32" y="126" width="184" height="32" rx="8" fill="#0f172a"/>
+  <text x="46" y="147" class="req mono">GET /.env</text>
+  <text x="32" y="178" class="s">No route would answer it</text>
+  <rect x="32" y="216" width="184" height="32" rx="8" fill="#0f172a"/>
+  <text x="46" y="237" class="req mono">GET /wp-login.php</text>
+  <text x="32" y="268" class="s">A catch-all would take it</text>
+  <rect x="32" y="306" width="184" height="32" rx="8" fill="#0f172a"/>
+  <text x="46" y="327" class="req mono">GET /backup</text>
+  <text x="32" y="358" class="s">A lookup route would 404 it</text>
+
+  <g fill="none" stroke="#334155" stroke-width="2">
+    <path d="M220 142H244" marker-end="url(#probes-arrow)"/>
+    <path d="M220 232H244" marker-end="url(#probes-arrow)"/>
+    <path d="M220 322H244" marker-end="url(#probes-arrow)"/>
+    <path d="M462 232H500" marker-end="url(#probes-arrow)"/>
+  </g>
+  <rect x="248" y="120" width="214" height="236" rx="10" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.5"/>
+  <text x="264" y="148" class="t">First in the chain</text>
+  <text x="264" y="170" class="s">Before your routes, your static</text>
+  <text x="264" y="187" class="s">files and your 404 handler</text>
+  <text x="264" y="222" class="code mono">shieldonHandler(options,</text>
+  <text x="264" y="240" class="code mono">  listener)</text>
+  <text x="264" y="268" class="code mono">app.use(</text>
+  <text x="264" y="286" class="code mono">  shieldonMiddleware(</text>
+  <text x="264" y="304" class="code mono">    options))</text>
+  <text x="264" y="336" class="s">Inspects once per request</text>
+
+  <rect x="504" y="120" width="260" height="236" rx="10" fill="#ffffff" stroke="#0f766e" stroke-width="1.5"/>
+  <rect x="520" y="136" width="228" height="54" rx="8" fill="#f0fdfa" stroke="#0f766e"/>
+  <text x="534" y="159" class="t" font-size="13.5">Scanner probes stage</text>
+  <text x="534" y="179" class="s">Is the path in the catalogue?</text>
+  <rect x="520" y="204" width="228" height="34" rx="8" fill="#fee2e2" stroke="#dc2626"/>
+  <text x="534" y="226" class="t" font-size="13.5" style="fill:#991b1b">Deny: 403, <tspan class="mono" font-weight="400">scan_probe</tspan></text>
+  <rect x="520" y="252" width="228" height="58" rx="8" fill="#fecaca" stroke="#b91c1c"/>
+  <text x="534" y="275" class="t" font-size="13.5" style="fill:#7f1d1d">Ban at the 3rd probe</text>
+  <text x="534" y="295" class="s">within 10 minutes, for a day</text>
+  <text x="520" y="338" class="s">The router never runs</text>
+
+  <rect x="784" y="120" width="184" height="236" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <text x="876" y="230" class="s c">Not reached:</text>
+  <text x="876" y="248" class="s c">the request was denied</text>
+
+  <!-- Your own path -->
+  <rect x="32" y="406" width="184" height="32" rx="8" fill="#0f172a"/>
+  <text x="46" y="427" class="req mono">GET /info.php</text>
+  <text x="32" y="458" class="s">Your app serves it</text>
+  <g fill="none" stroke="#334155" stroke-width="2">
+    <path d="M220 422H244" marker-end="url(#probes-arrow)"/>
+    <path d="M764 422H780" marker-end="url(#probes-arrow)"/>
+  </g>
+  <rect x="248" y="396" width="516" height="68" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
+  <text x="264" y="422" class="t" style="fill:#166534">A path your app serves is never a probe</text>
+  <text x="264" y="445" class="s">With <tspan class="mono">routes</tspan> (<tspan class="mono">StaticAppRoutes</tspan> or your router's matching), it passes</text>
+  <rect x="784" y="396" width="184" height="68" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
+  <text x="876" y="436" class="t c" style="fill:#166534">Your handler answers</text>
+
+  <line x1="32" y1="512" x2="968" y2="512" stroke="#e2e8f0"/>
+  <text x="32" y="538" class="s">The catalogue's groups: dotfiles, wordpress, db_admin, server_info, cms, frameworks, config_files, backups,</text>
+  <text x="32" y="557" class="s">webshells and devices; php_files is off by default. Pass the groups and your own patterns to <tspan class="mono">ProbeCatalogue</tspan>.</text>
+  <text x="32" y="581" class="s">Every probe is denied; counting to 3 before the ban spares a person who followed one stale link.</text>
+  <text x="32" y="600" class="s">An internal address, or a browser's request made for another site, is denied but not banned by default.</text>
+</svg>
