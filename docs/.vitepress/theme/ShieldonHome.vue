@@ -424,7 +424,9 @@ async function copySetup() {
             <ul>
               <li><a href="https://github.com/terrylinooo/shieldon.js" target="_blank" rel="noopener">GitHub</a></li>
               <li>
-                <a href="https://github.com/terrylinooo/shieldon.js/issues" target="_blank" rel="noopener">{{ t.footerIssues }}</a>
+                <a href="https://github.com/terrylinooo/shieldon.js/issues" target="_blank" rel="noopener">{{
+                  t.footerIssues
+                }}</a>
               </li>
               <li>
                 <a
