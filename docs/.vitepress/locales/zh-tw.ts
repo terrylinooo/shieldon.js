@@ -246,9 +246,10 @@ export default {
     footerLicensePrefix: 'Shieldon 授權條款為 ',
     footerLicenseLink: 'MIT License',
     pcdiyEyebrow: '作者的另一個專案',
-    pcdiyTitle: 'PCDIY — 免費瀏覽器線上工具集',
+    pcdiyTitle: 'PCDIY — JavaScript 開發者的瀏覽器工具箱',
     pcdiyDesc:
-      '收錄開發者工具、網路診斷、影音轉檔、圖片與影片處理、3D 模型與本機 AI 工具。檔案類工具全程在您的瀏覽器本機處理，免上傳、免註冊。',
-    pcdiyCta: '前往 pcdiy.com',
+      '解 JWT、測 Regex、把 cURL 轉成 fetch()，或直接在分頁裡跑 TypeScript。PCDIY 還有數百款{link}，SVG、圖片、PDF 都能處理，檔案留在自己電腦，免註冊。',
+    pcdiyLinkText: '免費線上工具',
+    pcdiyCta: '打開工具箱',
   },
 } satisfies LocaleFile;

@@ -255,9 +255,10 @@ export default {
     footerLicensePrefix: 'O Shieldon é lançado sob a ',
     footerLicenseLink: 'MIT License',
     pcdiyEyebrow: 'Também pelo autor',
-    pcdiyTitle: 'PCDIY — Ferramentas online gratuitas no navegador',
+    pcdiyTitle: 'PCDIY — Ferramentas de navegador para devs JavaScript',
     pcdiyDesc:
-      'Utilitários para desenvolvedores, diagnóstico de rede, conversão de mídia, edição de imagem e vídeo, modelos 3D e IA local. As ferramentas de arquivo rodam localmente no seu dispositivo, sem uploads nem cadastro.',
-    pcdiyCta: 'Explorar pcdiy.com',
+      'Decodifique um JWT, teste uma regex, converta um comando cURL em fetch() ou rode TypeScript numa aba. O PCDIY reúne ainda centenas de {link} para SVG, imagens e PDF, sem cadastro e sem enviar seus arquivos.',
+    pcdiyLinkText: 'ferramentas online grátis',
+    pcdiyCta: 'Abrir as ferramentas',
   },
 } satisfies LocaleFile;

@@ -255,9 +255,10 @@ export default {
     footerLicensePrefix: 'Shieldon se publica bajo la ',
     footerLicenseLink: 'MIT License',
     pcdiyEyebrow: 'También del autor',
-    pcdiyTitle: 'PCDIY — Herramientas online gratuitas en el navegador',
+    pcdiyTitle: 'PCDIY — Utilidades web para desarrolladores JS',
     pcdiyDesc:
-      'Utilidades para desarrolladores, diagnóstico de red, conversión multimedia, procesamiento de imagen y vídeo, modelos 3D e IA local. Las herramientas de archivos se ejecutan localmente en tu navegador, sin subidas ni registro.',
-    pcdiyCta: 'Explorar pcdiy.com',
+      'Decodifica un JWT, prueba una regex, pasa de cURL a fetch() o ejecuta TypeScript en una pestaña. PCDIY suma cientos de {link} para SVG, imágenes y PDF, sin registro y sin subir tus archivos.',
+    pcdiyLinkText: 'herramientas online gratis',
+    pcdiyCta: 'Abrir las herramientas',
   },
 } satisfies LocaleFile;

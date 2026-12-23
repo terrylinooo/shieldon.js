@@ -254,9 +254,10 @@ export default {
     footerLicensePrefix: 'Shieldon şu lisans altında yayımlanmıştır: ',
     footerLicenseLink: 'MIT License',
     pcdiyEyebrow: 'Yazardan başka bir proje',
-    pcdiyTitle: 'PCDIY — Ücretsiz tarayıcı tabanlı çevrimiçi araçlar',
+    pcdiyTitle: 'PCDIY — JavaScript geliştiricileri için araçlar',
     pcdiyDesc:
-      'Geliştirici araçları, ağ tanılama, medya dönüştürme, görsel ve video işleme, 3D modeller ve yerel yapay zeka araçları. Dosya araçları yükleme veya kayıt olmadan doğrudan tarayıcınızda çalışır.',
-    pcdiyCta: 'pcdiy.com sitesini keşfet',
+      "JWT çözün, regex deneyin, cURL'ü fetch()'e çevirin ya da TypeScript'i sekmede çalıştırın. PCDIY'deki diğer {link} SVG, görsel ve PDF işlerini kapsar; dosyalar cihazınızda kalır, üyelik gerekmez.",
+    pcdiyLinkText: 'ücretsiz çevrimiçi araçlar',
+    pcdiyCta: 'Araçlara göz at',
   },
 } satisfies LocaleFile;

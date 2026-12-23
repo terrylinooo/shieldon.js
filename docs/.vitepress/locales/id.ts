@@ -254,9 +254,10 @@ export default {
     footerLicensePrefix: 'Shieldon dirilis di bawah ',
     footerLicenseLink: 'MIT License',
     pcdiyEyebrow: 'Juga dari penulis',
-    pcdiyTitle: 'PCDIY — Alat online gratis berbasis browser',
+    pcdiyTitle: 'PCDIY — Alat browser untuk developer JavaScript',
     pcdiyDesc:
-      'Utilitas pengembang, diagnostik jaringan, konversi media, pemrosesan gambar & video, model 3D, dan AI lokal. Alat file berjalan secara lokal di browser Anda tanpa unggahan dan tanpa pendaftaran.',
-    pcdiyCta: 'Jelajahi pcdiy.com',
+      'Dekode JWT, uji regex, ubah perintah cURL jadi fetch(), atau jalankan TypeScript langsung di tab. PCDIY juga punya ratusan {link} lain untuk SVG, gambar, dan PDF; file tetap di perangkat Anda, tanpa perlu daftar akun.',
+    pcdiyLinkText: 'alat online gratis',
+    pcdiyCta: 'Buka koleksi alat',
   },
 } satisfies LocaleFile;

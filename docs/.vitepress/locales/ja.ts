@@ -258,9 +258,10 @@ export default {
     footerLicensePrefix: 'Shieldon のライセンス: ',
     footerLicenseLink: 'MIT License',
     pcdiyEyebrow: '作者の別プロジェクト',
-    pcdiyTitle: 'PCDIY — 無料のブラウザ完結オンラインツール',
+    pcdiyTitle: 'PCDIY — JS開発者のためのブラウザツール集',
     pcdiyDesc:
-      '開発者向けユーティリティ、ネットワーク診断、メディア変換、画像・動画処理、3Dモデル、ローカルAIツールを提供。ファイル処理は端末内で完結し、アップロードや登録は不要です。',
-    pcdiyCta: 'pcdiy.com を見る',
+      'JWTのデコード、正規表現のテスト、cURLからfetch()への変換、TypeScriptの実行までブラウザのタブで完結。SVGや画像、PDFを扱う{link}も数百本そろい、ファイルは端末から出ず登録も不要です。',
+    pcdiyLinkText: '無料オンラインツール',
+    pcdiyCta: 'ツールを使ってみる',
   },
 } satisfies LocaleFile;

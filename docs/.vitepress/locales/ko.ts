@@ -255,9 +255,10 @@ export default {
     footerLicensePrefix: 'Shieldon은 다음 라이선스에 따라 배포됩니다: ',
     footerLicenseLink: 'MIT License',
     pcdiyEyebrow: '제작자의 또 다른 프로젝트',
-    pcdiyTitle: 'PCDIY — 무료 브라우저 기반 온라인 도구',
+    pcdiyTitle: 'PCDIY — JS 개발자를 위한 브라우저 도구 모음',
     pcdiyDesc:
-      '개발자 유틸리티, 네트워크 진단, 미디어 변환, 이미지·동영상 처리, 3D 모델 및 로컬 AI 도구를 제공합니다. 파일 도구는 업로드나 회원가입 없이 브라우저에서 로컬로 처리됩니다.',
-    pcdiyCta: 'pcdiy.com 방문하기',
+      'JWT 디코딩, 정규식 테스트, cURL을 fetch()로 변환, TypeScript 실행까지 브라우저 탭에서 바로 됩니다. SVG·이미지·PDF를 다루는 {link}도 수백 개이며, 파일은 기기 밖으로 나가지 않고 가입도 필요 없습니다.',
+    pcdiyLinkText: '무료 온라인 도구',
+    pcdiyCta: '도구 열어 보기',
   },
 } satisfies LocaleFile;

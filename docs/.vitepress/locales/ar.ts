@@ -247,9 +247,10 @@ export default {
     footerLicensePrefix: 'صدر Shieldon بموجب ',
     footerLicenseLink: 'MIT License',
     pcdiyEyebrow: 'أيضاً من نفس المؤلف',
-    pcdiyTitle: 'PCDIY — أدوات مجانية عبر المتصفح',
+    pcdiyTitle: 'PCDIY — أدوات متصفح لمطوري JavaScript',
     pcdiyDesc:
-      'أدوات للمطورين، تشخيص الشبكة، تحويل الوسائط، معالجة الصور والفيديو، نماذج ثلاثية الأبعاد، والذكاء الاصطناعي المحلي. تعمل أدوات الملفات محلياً على جهازك دون رفع ملفات أو تسجيل.',
-    pcdiyCta: 'تصفح pcdiy.com',
+      'فك ترميز JWT واختبار التعابير النمطية وتحويل أمر cURL إلى fetch() وتشغيل TypeScript مباشرة في تبويب المتصفح. كما يقدّم PCDIY {link} للتعامل مع SVG والصور وملفات PDF، دون تسجيل ودون أن تغادر ملفاتك جهازك.',
+    pcdiyLinkText: 'أدوات مجانية على الإنترنت',
+    pcdiyCta: 'افتح الأدوات',
   },
 } satisfies LocaleFile;

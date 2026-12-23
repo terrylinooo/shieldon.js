@@ -254,9 +254,10 @@ export default {
     footerLicensePrefix: 'Shieldon được phát hành theo ',
     footerLicenseLink: 'MIT License',
     pcdiyEyebrow: 'Cũng từ tác giả',
-    pcdiyTitle: 'PCDIY — Bộ công cụ trực tuyến miễn phí trên trình duyệt',
+    pcdiyTitle: 'PCDIY — Công cụ trình duyệt cho lập trình viên JS',
     pcdiyDesc:
-      'Tiện ích lập trình, chẩn đoán mạng, chuyển đổi đa phương tiện, xử lý ảnh & video, mô hình 3D và AI cục bộ. Công cụ xử lý tệp chạy trực tiếp trên trình duyệt của bạn, không tải lên và không cần đăng ký.',
-    pcdiyCta: 'Khám phá pcdiy.com',
+      'Giải mã JWT, thử regex, đổi lệnh cURL sang fetch() hay chạy TypeScript ngay trong tab. PCDIY còn hàng trăm {link} khác cho SVG, hình ảnh và PDF; tệp không rời khỏi máy bạn và không cần đăng ký.',
+    pcdiyLinkText: 'công cụ trực tuyến miễn phí',
+    pcdiyCta: 'Mở hộp công cụ',
   },
 } satisfies LocaleFile;
