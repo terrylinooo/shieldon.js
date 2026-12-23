@@ -26,6 +26,9 @@
     "url": "https://terryl.in"
   },
   "type": "module",
+  "bin": {
+    "shieldon": "./dist/cli/bin.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -41,7 +44,8 @@
     "README.md",
     "CHANGELOG.md",
     "docs/guide",
-    "docs/images"
+    "docs/images",
+    "panel/public"
   ],
   "sideEffects": false,
   "engines": {
@@ -58,7 +62,8 @@
     "check": "sh scripts/check.sh",
     "generate:assets": "node scripts/generate-assets.mjs",
     "prepack": "npm run build",
-    "prepublishOnly": "sh scripts/check.sh"
+    "prepublishOnly": "sh scripts/check.sh",
+    "panel:build": "npm --prefix panel/resources/panel run build"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

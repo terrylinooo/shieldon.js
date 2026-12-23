@@ -36,6 +36,25 @@ jobs:
       # coverage gate and the build: the same script as locally.
       - run: sh scripts/check.sh
 
+  # The admin panel's frontend (panel/resources/panel, a copy of the PHP
+  # repository's): its own type check, lint and 100% coverage gate, and a
+  # fresh build that must equal the committed panel/public, which the
+  # package ships.
+  panel:
+    runs-on: ubuntu-latest
+    name: Panel frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: panel/resources/panel/package-lock.json
+
+      - run: sh scripts/panel-check.sh
+
   # The SQL stores on real MySQL and PostgreSQL servers, through the
   # mysql2 and pg adapters docs/guide/storage.md shows (test/fakes/test-databases.ts
   # takes them from the page). The drivers are installed for this job only:
@@ -80,7 +99,7 @@ jobs:
 
       - run: npm install --no-save mysql2 pg
 
-      - run: npx vitest run test/storage/sql/sql-stores.test.ts
+      - run: npx vitest run test/storage/sql/sql-stores.test.ts test/panel/stores.test.ts
         env:
           SHIELDON_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/shieldon?allowPublicKeyRetrieval=true
           SHIELDON_TEST_PGSQL_URL: postgres://postgres:postgres@127.0.0.1:5432/shieldon

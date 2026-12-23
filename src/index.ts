@@ -326,3 +326,21 @@ export {
   trustedEdgeLabel,
   trustedEdgeTrailingHops,
 } from './enums/trusted-edge.js';
+
+// Admin panel (preview)
+export type { AccountStore, NewAccount, StoredTwoFactor } from './panel/account-store.js';
+export type { LogoStore } from './panel/logo-store.js';
+export type { SessionStore, StoredSession } from './panel/session-store.js';
+export { Account, type AccountData } from './panel/account.js';
+export { AccountError, Accounts } from './panel/accounts.js';
+export { shieldonPanelHandler, shieldonPanelMiddleware, type PanelHandlerOptions } from './panel/handlers.js';
+export { InMemoryAccountStore } from './panel/in-memory-account-store.js';
+export { InMemorySessionStore } from './panel/in-memory-session-store.js';
+export { KeyedSecretBox } from './panel/keyed-secret-box.js';
+export { Panel, type PanelOptions } from './panel/panel.js';
+export { PanelAssets, type PanelAsset } from './panel/panel-assets.js';
+export { PanelSqlSchema } from './panel/panel-sql-schema.js';
+export { PasswordHasher, type PasswordHasherOptions } from './panel/password-hasher.js';
+export type { LogoState, ShellBootstrap } from './panel/shell.js';
+export { SqlAccountStore } from './panel/sql-account-store.js';
+export { SqlSessionStore, type SqlSessionStoreOptions } from './panel/sql-session-store.js';

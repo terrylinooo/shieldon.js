@@ -30,5 +30,6 @@ npx --no-install tsc -p tsconfig.build.json
 test -f dist/index.js
 test -f dist/index.d.ts
 node --input-type=module -e "const m = await import('shieldon'); if (typeof m.VERSION !== 'string') process.exit(1);"
+test "$(node dist/cli/bin.js --version)" = "shieldon $(node -p "require('./package.json').version")"
 
 printf '\nAll gates passed.\n'

@@ -171,6 +171,32 @@ The first release: the port of Shieldon 3.x Core, with a middleware for
     by default, an IPv6 client counted by its /64), `verdictOf()`, and `PAGE_TEXTS` for translations.
   - The README and the documentation under `docs/`, with recipes for
     Express, Fastify, Koa, Hono, NestJS and Next.js.
+- The admin panel of Shieldon 3.x, as a preview (`PANEL.md`):
+  - The PHP package's React frontend, copied unchanged from the PHP
+    repository (`panel/`, `contracts/panel/`, recorded in `UPSTREAM`;
+    `scripts/panel-diff.sh` shows what changed upstream and checks the
+    copies) and shipped built in `panel/public`; `scripts/panel-check.sh`
+    and the CI job "Panel frontend" run its gates and check that a fresh
+    build equals the committed one.
+  - `Panel`, `shieldonPanelHandler()` for `node:http` and
+    `shieldonPanelMiddleware()` for connect / Express, under `/shieldon`
+    by default: the login page and the panel's pages with the contract's
+    bootstrap and headers (CSP with a nonce, `X-Frame-Options: DENY`,
+    `no-store`), the built files with long caching, the logo (404 until
+    logo uploads come), and the guest and signed-in redirects.
+  - Accounts: `Accounts`, `Account`, the `AccountStore` contract with
+    `InMemoryAccountStore` and `SqlAccountStore`, and `PasswordHasher`
+    (PBKDF2-HMAC-SHA256, PHC strings, 600 000 iterations, rehash on sign
+    in); server-side sessions behind `SessionStore`
+    (`InMemorySessionStore`, `SqlSessionStore`) with an opaque cookie and
+    a CSRF token each; `KeyedSecretBox` for secrets kept at rest;
+    `PanelSqlSchema` for the panel's tables.
+  - The `shieldon` command, `shieldon admin` with the tasks `create`,
+    `password`, `reset-2fa` and `list`, on a SQLite file (`--sqlite`) or
+    the stores of a config module (`--config`); the first Owner is
+    created there only. A session keeps a fingerprint of the password
+    hash it signed in with and ends when the password changes, whatever
+    the session store.
 
 ### Changed
 

@@ -7,3 +7,7 @@ test/fixtures/captcha/
 .cache/
 docs/.vitepress/cache/
 docs/.vitepress/dist/
+panel/
+contracts/
+scripts/panel-screenshots.mjs
+scripts/panel-screenshots.test.mjs

@@ -288,27 +288,43 @@ function folderFiles(folder: string): string[] {
   return sourceFiles(join(srcDir, folder));
 }
 
-/** Node's HTTP modules: only the middleware, the layer over Node's server, may load them. */
+/** Node's HTTP modules: only the server layers, the middleware and the admin panel, may load them. */
 const HTTP_MODULES = new Set(['node:http', 'node:https', 'node:http2', 'http', 'https', 'http2']);
+
+/** The layers over the core, and who may load each besides itself and the package entry. */
+const OUTER_LAYERS: Readonly<Record<string, readonly string[]>> = {
+  'middleware/': ['panel/'],
+  'panel/': ['cli/'],
+  'cli/': [],
+};
 
 /**
  * Why `file` (relative to src/) may not import `specifier`, or null: only
- * src/middleware/ loads Node's HTTP modules, and only it and the package
- * entry (src/index.ts) load src/middleware/, so the core and the actions
- * stay free of any server (ArchTest: actions depend only on core).
+ * the server layers (src/middleware/ and the admin panel, src/panel/)
+ * load Node's HTTP modules; src/middleware/ is loaded only by itself, the
+ * panel and the package entry (src/index.ts), src/panel/ only by itself,
+ * the CLI and the entry, src/cli/ only by itself. So the core and the
+ * actions stay free of any server (ArchTest: actions depend only on core).
  */
 function layerViolation(file: string, specifier: string): string | null {
-  const inMiddleware = file.startsWith('middleware/');
-
   if (HTTP_MODULES.has(specifier)) {
-    return inMiddleware ? null : 'HTTP module outside src/middleware/';
+    return file.startsWith('middleware/') || file.startsWith('panel/') ? null : 'HTTP module outside src/middleware/';
   }
 
   const target = specifier.startsWith('.') ? join('/', file, '..', specifier).slice(1) : '';
 
-  return target.startsWith('middleware/') && !inMiddleware && file !== 'index.ts'
-    ? 'src/middleware/ imported from outside it'
-    : null;
+  for (const [layer, users] of Object.entries(OUTER_LAYERS)) {
+    const allowed =
+      file.startsWith(layer) ||
+      (file === 'index.ts' && layer !== 'cli/') ||
+      users.some((user) => file.startsWith(user));
+
+    if (target.startsWith(layer) && !allowed) {
+      return `src/${layer} imported from outside it`;
+    }
+  }
+
+  return null;
 }
 
 function layerViolations(): string[] {
@@ -608,7 +624,7 @@ describe('architecture', () => {
     ).toEqual(['a -> b -> c -> a', 'd -> d']);
   });
 
-  it('only src/middleware/ loads the HTTP modules, and only it and the entry load src/middleware/', () => {
+  it('only the server layers load the HTTP modules, and each outer layer is loaded only from outside the core', () => {
     expect(layerViolations()).toEqual([]);
   });
 
@@ -626,6 +642,16 @@ describe('architecture', () => {
     expect(layerViolation('index.ts', './middleware/shield.js')).toBeNull();
     expect(layerViolation('actions/ban-ip.ts', '../firewall.js')).toBeNull();
     expect(layerViolation('actions/ban-ip.ts', 'node:crypto')).toBeNull();
+    expect(layerViolation('panel/panel.ts', 'node:http')).toBeNull();
+    expect(layerViolation('panel/shell.ts', '../middleware/pages.js')).toBeNull();
+    expect(layerViolation('cli/admin.ts', '../panel/accounts.js')).toBeNull();
+    expect(layerViolation('index.ts', './panel/panel.js')).toBeNull();
+    expect(layerViolation('cli/admin.ts', 'node:http')).toBe('HTTP module outside src/middleware/');
+    expect(layerViolation('cli/admin.ts', '../middleware/request.js')).toBe('src/middleware/ imported from outside it');
+    expect(layerViolation('contracts/clock.ts', '../panel/account.js')).toBe('src/panel/ imported from outside it');
+    expect(layerViolation('middleware/shield.ts', '../panel/panel.js')).toBe('src/panel/ imported from outside it');
+    expect(layerViolation('index.ts', './cli/main.js')).toBe('src/cli/ imported from outside it');
+    expect(layerViolation('panel/panel.ts', '../cli/main.js')).toBe('src/cli/ imported from outside it');
   });
 
   it('actions are classes with a run() method, one per file and named after it', () => {

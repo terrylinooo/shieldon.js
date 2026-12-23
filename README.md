@@ -193,6 +193,70 @@ covers each step in full, and
 [Frameworks](https://terrylinooo.github.io/shieldon.js/guide/frameworks.html)
 shows Express, Fastify, Koa, Hono, NestJS and Next.js.
 
+## Admin panel (preview)
+
+The package carries the admin panel of Shieldon 3.x: the same React
+frontend as the PHP package, built and shipped in the package (no Node
+tooling to run for it), served by this package under a path of your site,
+`/shieldon` by default. This preview serves the login page, the panel's
+pages and its built files; signing in and the screens' API come in the
+next releases.
+
+```ts
+import { createServer } from 'node:http';
+import {
+  Database,
+  NodeSqliteConnection,
+  PanelSqlSchema,
+  SqlAccountStore,
+  SqlSessionStore,
+  shieldonPanelHandler,
+} from 'shieldon';
+
+const db = new Database(await NodeSqliteConnection.open('/var/lib/myapp/shieldon.sqlite'));
+await new PanelSqlSchema(db).create(); // the panel's tables, beside the firewall's; idempotent
+
+const panel = {
+  // At least 32 random characters, kept out of the code: openssl rand -base64 32
+  secretKey: process.env['SHIELDON_PANEL_SECRET'] ?? '',
+  accounts: new SqlAccountStore(db),
+  sessions: new SqlSessionStore(db),
+  // Behind a proxy that ends TLS: secureCookie: true.
+};
+
+createServer(
+  shieldonPanelHandler(panel, (req, res) => {
+    res.end('Hello'); // every request outside /shieldon
+  }),
+).listen(3000);
+```
+
+With Express or connect: `app.use(shieldonPanelMiddleware(panel))`, which
+passes every request outside the panel's path on. Give the panel the
+firewall's `visitors` (a `VisitorFactory` with your trusted proxies) so
+both see the same client address.
+
+The panel has its own accounts. The first Owner is created on the command
+line only, never on the web:
+
+```sh
+npx shieldon admin create ada --sqlite /var/lib/myapp/shieldon.sqlite
+npx shieldon admin password ada --sqlite /var/lib/myapp/shieldon.sqlite   # a new password; older sign-ins end
+npx shieldon admin list --sqlite /var/lib/myapp/shieldon.sqlite
+```
+
+The password is asked for twice without echo (`--password-stdin` reads it
+from standard input instead, for scripts). For MySQL, PostgreSQL or
+another store, point `--config` at a module whose default export is the
+panel's options, or a function that resolves to them: the command uses
+its `accounts` (and `sessions`, `hasher`). `npx shieldon admin --help`
+lists every task and option. Passwords are PBKDF2-HMAC-SHA256 with
+600 000 iterations. A new password ends every session signed in with
+the old one, in whatever store the server keeps its sessions (its own
+memory included): each session keeps a fingerprint of the password hash
+it signed in with, and the panel checks it on every request. [PANEL.md](PANEL.md) says how the frontend is copied
+from the PHP repository and built.
+
 ## Documentation
 
 The [documentation index](https://terrylinooo.github.io/shieldon.js/guide/)
@@ -234,6 +298,7 @@ counterpart and lists every intentional difference from PHP.
 ```sh
 npm ci
 sh scripts/check.sh   # format, lint, type check, architecture, tests (100 % coverage), build
+sh scripts/panel-check.sh   # the admin panel's frontend: its own gates, and the build committed as it is
 ```
 
 The documentation site lives in `docs/`: `npm run docs:dev` there serves

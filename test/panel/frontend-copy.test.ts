@@ -1,0 +1,72 @@
+/*
+ * The admin panel's frontend and contract are copies of the PHP
+ * repository's (PANEL.md): recorded at one commit, shipped built, and the
+ * CAPTCHA scripts the frontend's tests run are the ones this package
+ * ships. scripts/panel-diff.sh --check compares every copied file with the
+ * PHP repository itself, when it is checked out.
+ */
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { root } from './support.js';
+
+const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
+  files: string[];
+  bin: Record<string, string>;
+};
+
+const upstream = readFileSync(join(root, 'contracts/panel/UPSTREAM'), 'utf8');
+
+const phpRoot = resolve(root, process.env['SHIELDON_PHP_DIR'] ?? '../shieldon');
+
+const hasPhp = existsSync(join(phpRoot, 'contracts/panel/README.md'));
+
+describe('the copied frontend and contract', () => {
+  it('record the PHP commit they were copied from, the same in both places', () => {
+    expect(upstream).toMatch(/^[0-9a-f]{40}\n$/);
+    expect(readFileSync(join(root, 'panel/UPSTREAM'), 'utf8')).toBe(`${upstream.slice(0, 7)} ${upstream}`);
+  });
+
+  it('run the frontend tests against the CAPTCHA scripts and styles this package ships', () => {
+    for (const kind of ['scripts', 'styles']) {
+      const shipped = readdirSync(join(root, 'assets/captcha', kind)).sort();
+
+      expect(readdirSync(join(root, 'panel/src/Core/Captcha', kind)).sort(), kind).toEqual(shipped);
+
+      for (const file of shipped) {
+        expect(readFileSync(join(root, 'panel/src/Core/Captcha', kind, file), 'utf8'), file).toBe(
+          readFileSync(join(root, 'assets/captcha', kind, file), 'utf8'),
+        );
+      }
+    }
+  });
+
+  it('ship the build the manifest names, and the shieldon command', () => {
+    const manifest = JSON.parse(readFileSync(join(root, 'panel/public/manifest.json'), 'utf8')) as Record<
+      string,
+      { file: string; css?: string[]; assets?: string[]; isEntry?: boolean }
+    >;
+    const files = Object.values(manifest).flatMap((entry) => [entry.file, ...(entry.css ?? []), ...(entry.assets ?? [])]);
+
+    expect(manifest['src/main.tsx']?.isEntry).toBe(true);
+
+    for (const file of [...files, 'favicon.svg', 'favicon-32.png', 'apple-touch-icon.png']) {
+      expect(existsSync(join(root, 'panel/public', file)), file).toBe(true);
+    }
+
+    expect(pkg.files).toContain('panel/public');
+    expect(pkg.files.filter((entry) => entry.startsWith('panel') || entry.startsWith('contracts'))).toEqual(['panel/public']);
+    expect(pkg.bin).toEqual({ shieldon: './dist/cli/bin.js' });
+    expect(readFileSync(join(root, 'src/cli/bin.ts'), 'utf8').startsWith('#!/usr/bin/env node\n')).toBe(true);
+  });
+
+  it.runIf(hasPhp)('match the PHP repository at that commit, byte for byte', () => {
+    const output = execFileSync('sh', [join(root, 'scripts/panel-diff.sh'), '--check'], {
+      env: { ...process.env, SHIELDON_PHP_DIR: phpRoot },
+      encoding: 'utf8',
+    });
+
+    expect(output).toBe(`The copies match ${upstream.trim()}.\n`);
+  }, 60_000);
+});
