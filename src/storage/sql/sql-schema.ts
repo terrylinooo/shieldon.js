@@ -49,6 +49,7 @@ export class SqlSchema {
   /** Columns and indexes of each table. */
   private tables(): Map<TableName, Table> {
     const bigint = this.db.dialect === Dialect.Sqlite ? 'INTEGER' : 'BIGINT';
+    const q = (column: string): string => dialectQuote(this.db.dialect, column);
     const key = (length: number): string => `VARCHAR(${String(length)})${this.binary()}`;
     const id = {
       [Dialect.MySql]: 'id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY',
@@ -151,6 +152,24 @@ export class SqlSchema {
             ['_name_cidr_unique', ['name', 'cidr'], true],
             ['_cidr_index', ['cidr'], false],
           ],
+        ],
+      ],
+      [
+        // The panel's components (SqlComponentRepository); `match` is a
+        // reserved word in MySQL, so the columns are quoted.
+        'components',
+        [
+          [
+            id,
+            `${q('name')} VARCHAR(100) NOT NULL`,
+            `${q('description')} VARCHAR(500) NOT NULL DEFAULT ''`,
+            `${q('match')} VARCHAR(8) NOT NULL`,
+            `${q('action')} VARCHAR(16) NOT NULL`,
+            `${q('conditions')} TEXT NOT NULL`,
+            `created_at ${bigint} NOT NULL`,
+            `updated_at ${bigint} NOT NULL`,
+          ],
+          [],
         ],
       ],
     ]);

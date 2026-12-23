@@ -1,6 +1,6 @@
 import type { EventDispatcherInterface } from '../contracts/event-dispatcher.js';
 import { CountersReset } from '../events/counters-reset.js';
-import type { InspectionPipeline } from '../inspection/inspection-pipeline.js';
+import type { PipelineRunner } from '../inspection/pipeline-runner.js';
 import { Visitor } from '../inspection/visitor.js';
 
 /**
@@ -13,7 +13,7 @@ import { Visitor } from '../inspection/visitor.js';
  */
 export class ResetCounters {
   constructor(
-    private readonly pipeline: InspectionPipeline,
+    private readonly pipeline: PipelineRunner,
     private readonly events: EventDispatcherInterface | null = null,
   ) {
     Object.freeze(this);

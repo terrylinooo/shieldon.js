@@ -4,7 +4,7 @@ import type { RuleRepository } from '../contracts/rule-repository.js';
 import { ChallengeOutcome } from '../enums/challenge-outcome.js';
 import { RuleType } from '../enums/rule-type.js';
 import { CaptchaPassed } from '../events/captcha-passed.js';
-import type { InspectionPipeline } from '../inspection/inspection-pipeline.js';
+import type { PipelineRunner } from '../inspection/pipeline-runner.js';
 import type { Visitor } from '../inspection/visitor.js';
 
 /**
@@ -23,7 +23,7 @@ import type { Visitor } from '../inspection/visitor.js';
 export class ResolveChallenge {
   constructor(
     private readonly rules: RuleRepository,
-    private readonly pipeline: InspectionPipeline,
+    private readonly pipeline: PipelineRunner,
     private readonly events: EventDispatcherInterface | null = null,
   ) {
     Object.freeze(this);

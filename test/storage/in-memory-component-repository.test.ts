@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { Component } from '../../src/components/component.js';
 import { InMemoryComponentRepository } from '../../src/storage/in-memory-component-repository.js';
+import { componentRepositoryContract } from '../contracts/component-repository-contract.js';
 
 function component(name: string, id: number | null = null): Component {
   return Component.fromArray(
@@ -16,6 +17,14 @@ function component(name: string, id: number | null = null): Component {
 }
 
 describe('the components kept in memory', () => {
+  let fresh = new InMemoryComponentRepository();
+
+  beforeEach(() => {
+    fresh = new InMemoryComponentRepository();
+  });
+
+  componentRepositoryContract(() => ({ components: fresh }));
+
   it('keeps the ids it starts with, and gives the next ones in order, never reused', async () => {
     const store = new InMemoryComponentRepository([component('b', 4), component('a')]);
 

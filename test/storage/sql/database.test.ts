@@ -159,7 +159,7 @@ describe('Database', () => {
     const statements = (dialect: Dialect): string[] =>
       new SqlSchema(new Database(new RecordingConnection(dialect))).statements();
 
-    expect(statements(Dialect.Sqlite)).toHaveLength(7 + 13);
+    expect(statements(Dialect.Sqlite)).toHaveLength(8 + 13);
     expect(statements(Dialect.Sqlite)[0]).toBe(
       'CREATE TABLE IF NOT EXISTS "shieldon_rules" (\n    ip VARCHAR(45) NOT NULL PRIMARY KEY,\n    type VARCHAR(16) NOT NULL,\n    reason VARCHAR(32) NOT NULL,\n    created_at INTEGER NOT NULL,\n    expires_at INTEGER NULL,\n    attempts INTEGER NOT NULL DEFAULT 0,\n    last_attempt_at INTEGER NULL\n)',
     );
@@ -169,7 +169,10 @@ describe('Database', () => {
     expect(statements(Dialect.PostgreSql).join('\n')).toContain(
       'id BIGSERIAL PRIMARY KEY,\n    ip VARCHAR(45) COLLATE "C" NOT NULL',
     );
-    expect(statements(Dialect.MySql)).toHaveLength(7);
+    expect(statements(Dialect.MySql)).toHaveLength(8);
+    // The PHP package's components table; `match` is reserved in MySQL.
+    expect(statements(Dialect.MySql)[7]).toContain('`match` VARCHAR(8) NOT NULL');
+    expect(statements(Dialect.Sqlite).at(-1)).toContain('"description" VARCHAR(500) NOT NULL DEFAULT \'\'');
     expect(statements(Dialect.MySql)[0]).toContain(
       'KEY `shieldon_rules_expires_at_index` (expires_at)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin',
     );

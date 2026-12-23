@@ -54,6 +54,11 @@ export class BuiltinStages {
 
   static readonly SESSION_LIMIT = 'session_limit';
 
+  /** The class of Shieldon's own stage of `id`; null when none has it. */
+  static classOf(id: string): (DescribedStage & StageClass) | null {
+    return BuiltinStages.CLASSES.find((stageClass) => stageClass.describe().id === id) ?? null;
+  }
+
   /** Whether `stageClass` is one of Shieldon's own stage classes (PHP takes a class-string). */
   static isBuiltin(stageClass: unknown): boolean {
     return (BuiltinStages.CLASSES as readonly unknown[]).includes(stageClass);

@@ -1,9 +1,17 @@
 import { readFile } from 'node:fs/promises';
+import type { AppRoutes } from '../contracts/app-routes.js';
 import type { Cache } from '../contracts/cache.js';
 import type { Clock } from '../contracts/clock.js';
+import type { ComponentRepository } from '../contracts/component-repository.js';
+import type { HostnameResolver } from '../contracts/hostname-resolver.js';
 import { DatabaseDriver } from '../enums/database-driver.js';
 import { StoreDriver } from '../enums/store-driver.js';
+import { InvalidArgumentError } from '../errors.js';
+import { TrapFile } from '../honeypot/trap-file.js';
+import { TrapSet } from '../honeypot/trap-set.js';
 import type { PanelOptions } from '../panel/panel.js';
+import { StageRegistry, type StageMap } from '../pipeline/stage-registry.js';
+import type { SettingsTree } from '../settings/settings.js';
 import type { SqlConnection } from '../storage/sql/sql-connection.js';
 import { enumCases, enumTryFrom } from '../support/enum.js';
 import { InvalidConfigError } from './invalid-config.js';
@@ -72,6 +80,36 @@ export interface ShieldonConfig {
   panel?: PanelConfig;
   /** The stores' clock: the system clock by default. */
   clock?: Clock;
+  /**
+   * The firewall's stages by id, in their default order (PHP
+   * `shieldon.stages`): `true` for Shieldon's own stage of that id, built
+   * from the settings; a Stage instance; or `{ create, describe? }`, a
+   * factory called only while the stage is switched on. The Rule
+   * components page reorders them and switches them on and off; Shieldon's
+   * own stages left out are listed there switched off. StageRegistry.DEFAULT
+   * (the PHP package's list) by default.
+   */
+  stages?: StageMap;
+  /**
+   * The static settings (the sections of the PHP package's
+   * config/shieldon.php: `rules`, `filters`, `bans`, `honeypot`,
+   * `probes`, `ipv6_prefix`...), nested: what each stage is built from
+   * where nothing is stored, and each setting's default on the panel.
+   */
+  settings?: SettingsTree;
+  /**
+   * The components built in the panel: by default in the database
+   * (SqlComponentRepository, the "components" table migrate() creates),
+   * shared by every process on it, or this process's memory for driver
+   * memory (InMemoryComponentRepository).
+   */
+  components?: ComponentRepository;
+  /** The honeypot's traps (a TrapFile or a TrapSet); without them the honeypot lets every request through. */
+  traps?: TrapFile | TrapSet;
+  /** The app's routes, which win over a scanner probe's pattern. */
+  routes?: AppRoutes;
+  /** The DNS lookups of the reverse-DNS and trusted-crawler stages: a SystemResolver by default. */
+  resolver?: HostnameResolver;
 }
 
 /** The environment variables read: `process.env` by default. */
@@ -121,6 +159,22 @@ export interface ResolvedShieldonConfig {
   readonly sessions: ResolvedStore;
   readonly panel: ResolvedPanelConfig | null;
   readonly clock: Clock | null;
+  /** The firewall's pipeline: its stages, static settings and what its stages are built with. */
+  readonly pipeline: ResolvedPipelineConfig;
+}
+
+/**
+ * What the firewall's pipeline is built from, checked.
+ *
+ * @internal Not exported from the package root.
+ */
+export interface ResolvedPipelineConfig {
+  readonly stages: StageMap;
+  readonly settings: SettingsTree;
+  readonly components: ComponentRepository | null;
+  readonly traps: TrapFile | TrapSet | null;
+  readonly routes: AppRoutes | null;
+  readonly resolver: HostnameResolver | null;
 }
 
 /** The environment variables Shieldon.create() reads, under the keys they stand for. */
@@ -138,7 +192,7 @@ export const SHIELDON_ENV = Object.freeze({
 const PREFIX = /^(?:[A-Za-z_][A-Za-z0-9_]{0,31})?$/;
 
 const KEYS: Readonly<Record<string, readonly string[]>> = {
-  '': ['database', 'counters', 'panel', 'clock'],
+  '': ['database', 'counters', 'panel', 'clock', 'stages', 'settings', 'components', 'traps', 'routes', 'resolver'],
   database: ['driver', 'path', 'connection', 'prefix'],
   counters: ['driver', 'cache'],
   panel: [
@@ -541,6 +595,56 @@ export function resolveShieldonConfig(config: ShieldonConfig, env: ShieldonEnv =
     sessions: store(section(panelSection?.['sessions'], 'panel.sessions'), 'panel.sessions', sources, memory),
     panel: panel(panelSection, sources),
     clock: clock as Clock | null,
+    pipeline: pipeline(given),
+  };
+}
+
+/** The config's pipeline: its stages checked as StageRegistry.from() reads them, and the objects the stages are built with. */
+function pipeline(given: Section): ResolvedPipelineConfig {
+  const stages = given['stages'] ?? StageRegistry.DEFAULT;
+  const settings = given['settings'] ?? {};
+  const components = given['components'] ?? null;
+  const traps = given['traps'] ?? null;
+  const routes = given['routes'] ?? null;
+  const resolver = given['resolver'] ?? null;
+
+  try {
+    StageRegistry.from(stages as StageMap);
+  } catch (error) {
+    if (error instanceof InvalidArgumentError) {
+      throw new InvalidConfigError(error.message, 'stages');
+    }
+
+    throw error;
+  }
+
+  if (!isRecord(settings)) {
+    throw new InvalidConfigError('settings must be an object: the static settings, nested by section.', 'settings');
+  }
+
+  if (components !== null && !hasMethods(components, 'all', 'only', 'survey', 'version')) {
+    throw new InvalidConfigError('components must be a ComponentRepository.', 'components');
+  }
+
+  if (traps !== null && !(traps instanceof TrapFile) && !(traps instanceof TrapSet)) {
+    throw new InvalidConfigError('traps must be a TrapFile or a TrapSet.', 'traps');
+  }
+
+  if (routes !== null && !hasMethods(routes, 'answering')) {
+    throw new InvalidConfigError('routes must be AppRoutes: answering().', 'routes');
+  }
+
+  if (resolver !== null && !hasMethods(resolver, 'hostname', 'addresses')) {
+    throw new InvalidConfigError('resolver must be a HostnameResolver: hostname() and addresses().', 'resolver');
+  }
+
+  return {
+    stages: stages as StageMap,
+    settings,
+    components: components as ComponentRepository | null,
+    traps,
+    routes: routes as AppRoutes | null,
+    resolver: resolver as HostnameResolver | null,
   };
 }
 

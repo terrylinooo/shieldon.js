@@ -46,6 +46,7 @@ export {
 export { BanRequest } from './inspection/ban-request.js';
 export { describeStage, describedStageOf, type DescribedStage } from './inspection/described-stage.js';
 export { InspectionPipeline } from './inspection/inspection-pipeline.js';
+export type { PipelineRunner } from './inspection/pipeline-runner.js';
 export { isResettable, type Resettable } from './inspection/resettable.js';
 export type { Stage } from './inspection/stage.js';
 export {
@@ -75,6 +76,7 @@ export { UserAgentRule, type UserAgentRuleOptions } from './inspection/rules/use
 export { Escalation, type EscalationOptions } from './rules/escalation.js';
 export { RequestedBans, type RequestedBansOptions } from './rules/requested-bans.js';
 export { Rule } from './rules/rule.js';
+export { StoredTemporaryBans } from './rules/stored-temporary-bans.js';
 export { TemporaryBans } from './rules/temporary-bans.js';
 
 // Probes
@@ -116,6 +118,7 @@ export {
   type SqliteDatabase,
 } from './storage/sql/node-sqlite-connection.js';
 export type { SqlConnection, SqlExecutor, SqlResult, SqlRow, SqlValue } from './storage/sql/sql-connection.js';
+export { SqlComponentRepository } from './storage/sql/sql-component-repository.js';
 export { SqlCounterStore } from './storage/sql/sql-counter-store.js';
 export { SqlEdgeStateRepository } from './storage/sql/sql-edge-state-repository.js';
 export { SqlLogRepository } from './storage/sql/sql-log-repository.js';
@@ -136,7 +139,19 @@ export { Glob } from './components/glob.js';
 export { InvalidComponentError } from './components/invalid-component.js';
 
 // Pipeline
+export { ArrangedPipeline, type ArrangedPipelineOptions, type ArrangedState } from './pipeline/arranged-pipeline.js';
+export { BuiltinStageFactory, type BuiltinStageDependencies } from './pipeline/builtin-stage-factory.js';
 export { BuiltinStages } from './pipeline/builtin-stages.js';
+export { PipelineCatalog } from './pipeline/pipeline-catalog.js';
+export {
+  StageRegistry,
+  type RegisteredStage,
+  type StageContext,
+  type StageFactory,
+  type StageMap,
+  type StageRegistration,
+  type StageSpec,
+} from './pipeline/stage-registry.js';
 export { OrderFinding } from './pipeline/order-finding.js';
 export { OrderJudge } from './pipeline/order-judge.js';
 export { PipelineEntry, type PipelineEntryOptions, type StageClass } from './pipeline/pipeline-entry.js';
@@ -221,6 +236,7 @@ export type { EdgePause } from './edge/pause.js';
 export { InvalidSettingError } from './settings/invalid-setting.js';
 export { Setting, type SettingOptions } from './settings/setting.js';
 export { Settings, type SettingsTree } from './settings/settings.js';
+export { SettingsLoader } from './settings/settings-loader.js';
 export { SettingsSchema } from './settings/settings-schema.js';
 export { UnreadableSecretError } from './settings/unreadable-secret.js';
 

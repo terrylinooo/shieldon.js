@@ -8,6 +8,9 @@ import { SettingType } from '../enums/setting-type.js';
 import type { RuleRepository } from '../contracts/rule-repository.js';
 import { VERSION } from '../firewall.js';
 import { LogQuery } from '../logs/log-query.js';
+import { Component } from '../components/component.js';
+import { OrderJudge } from '../pipeline/order-judge.js';
+import type { PipelineLayout } from '../pipeline/pipeline-layout.js';
 import type { Settings } from '../settings/settings.js';
 import type { Accounts } from './accounts.js';
 import { AuditQuery } from './audit-query.js';
@@ -15,6 +18,7 @@ import type { PanelHandler } from './context.js';
 import { operation, type Operation } from './operations.js';
 import type { PanelAuditStore } from './panel-audit.js';
 import { describeEdgeError, PanelEdge } from './panel-edge.js';
+import { PanelPipeline } from './panel-pipeline.js';
 import type { PanelSettings } from './panel-settings.js';
 import { json, type Reply } from './replies.js';
 import type { SessionStore } from './session-store.js';
@@ -95,6 +99,7 @@ export interface SystemData {
   logs: LogRepository;
   audit: PanelAuditStore;
   settings: PanelSettings;
+  pipeline: PanelPipeline;
   edge: PanelEdge;
   policy: TwoFactorPolicyStore;
   accounts: Accounts;
@@ -167,6 +172,7 @@ export class SystemApi {
     }
 
     checks.push(...(await this.storedSecrets(settings)));
+    checks.push(...(await this.pipelineChecks(settings)));
     checks.push(...(await this.stores()));
     checks.push(...(await this.counters()));
     checks.push(...(await this.edgeChecks(settings, network)));
@@ -218,6 +224,7 @@ export class SystemApi {
       row('rest_api', 'not_installed', 'status'),
       row('mcp', 'not_installed', 'status'),
       setting('captcha_driver', 'captcha.driver', 'text'),
+      ...(await this.pipelineRows(settings)),
       row('trusted_proxy', this.data.edge.trustedProxy, 'text'),
     ];
     const drivers = settings === null ? [] : PanelEdge.drivers(settings);
@@ -257,6 +264,145 @@ export class SystemApi {
     rows.push(row('two_factor', roles.join(', '), 'text', { page: 'users' }));
 
     return rows;
+  }
+
+  /**
+   * The inspection pipeline (PHP `SystemReport::pipeline()`): how many of
+   * its stages are switched on ("9 of 12"), stored when the order or a
+   * switch was saved on the Rule components page; and which stages that
+   * page switched against the configuration ("on: header; off: cookie").
+   * Null values when it cannot be read; the health checks say why.
+   */
+  private async pipelineRows(settings: Settings | null): Promise<SystemRow[]> {
+    let layout: PipelineLayout | null = null;
+
+    try {
+      layout = settings === null ? null : (await this.data.pipeline.current()).layout;
+    } catch {
+      // The pipeline's checks say why.
+    }
+
+    const overrides = layout?.overrides();
+    const switched = [
+      overrides === undefined || overrides.enabled.length === 0 ? null : `on: ${overrides.enabled.join(', ')}`,
+      overrides === undefined || overrides.disabled.length === 0 ? null : `off: ${overrides.disabled.join(', ')}`,
+    ].filter((part): part is string => part !== null);
+
+    return [
+      row('pipeline', layout === null ? null : `${String(layout.enabled().length)} of ${String(layout.entries.length)}`, 'text', {
+        config: 'stages',
+        page: 'components',
+        stored: layout?.stored ?? false,
+      }),
+      row('pipeline_overrides', switched.length === 0 ? null : switched.join('; '), 'text', {
+        config: 'stages',
+        page: 'components',
+        stored: switched.length > 0,
+      }),
+    ];
+  }
+
+  /**
+   * The pipeline as the firewall runs it and the order the page stored
+   * (PHP Doctor's `Inspection stages` and `checkPipeline()`): the stages
+   * built as a request builds them, or a warning when the firewall does
+   * not run what the Rule components page stores; then the stages the
+   * page switched against the configuration, the stored ids that no stage
+   * has, and what the order judge finds.
+   */
+  private async pipelineChecks(settings: Settings | null): Promise<HealthCheck[]> {
+    const { pipeline } = this.data;
+    const checks: HealthCheck[] = [];
+    const label = 'Inspection stages';
+
+    if (settings === null) {
+      return [{ label, status: 'skip', detail: 'Needs the settings.' }];
+    }
+
+    if (pipeline.kind === 'code') {
+      checks.push({
+        label,
+        status: 'warn',
+        detail:
+          'The firewall runs an InspectionPipeline built in code: the order and switches of the Rule components page do not apply to it. Give the firewall and the panel an ArrangedPipeline (Shieldon.create() does) to put them in force.',
+      });
+    } else if (pipeline.kind === 'none') {
+      checks.push({
+        label,
+        status: 'warn',
+        detail: "The panel was given no firewall pipeline (the pipeline option): the Rule components page's order and switches reach no firewall.",
+      });
+    } else {
+      try {
+        const running = await pipeline.running();
+        const layout = running?.layout;
+
+        checks.push({
+          label,
+          status: 'ok',
+          detail: `${String(layout?.enabled().length)} of ${String(layout?.entries.length)} on, built as a request builds them.`,
+        });
+      } catch (error) {
+        checks.push({ label, status: 'fail', detail: failure(error) });
+      }
+    }
+
+    const order = 'Inspection pipeline order';
+    let current: Awaited<ReturnType<PanelPipeline['current']>>;
+
+    try {
+      current = await pipeline.current();
+    } catch (error) {
+      return [...checks, { label: order, status: 'fail', detail: failure(error) }];
+    }
+
+    const { layout, broken } = current;
+
+    checks.push({
+      label: order,
+      status: 'ok',
+      detail: layout.moved()
+        ? 'The order was saved on the Rule components page; it differs from the configured stages.'
+        : 'The order is the one the configured stages give.',
+    });
+
+    const overrides = layout.overrides();
+
+    for (const [ids, what] of [
+      [overrides.enabled, 'Switched on'],
+      [overrides.disabled, 'Switched off'],
+    ] as const) {
+      if (ids.length > 0) {
+        checks.push({
+          label: order,
+          status: 'ok',
+          detail: `${what} against the configured stages on the Rule components page: ${ids.join(', ')}.`,
+        });
+      }
+    }
+
+    const brokenIds = new Set([...broken.keys()].map((id) => `${Component.ID_PREFIX}${String(id)}`));
+    const gone = layout.unknown.filter((id) => !brokenIds.has(id));
+
+    if (gone.length > 0) {
+      checks.push({
+        label: order,
+        status: 'warn',
+        detail: `The stored order or switches name stages that are gone (${gone.join(', ')}): they are left out; save the order on the Rule components page to forget them.`,
+      });
+    }
+
+    for (const finding of new OrderJudge().judge(layout, PanelPipeline.temporaryBans(settings))) {
+      const where = finding.stage === null ? '' : ` (${finding.stage}${finding.other === null ? '' : `, ${finding.other}`})`;
+
+      checks.push({
+        label: order,
+        status: finding.isError() ? 'warn' : 'ok',
+        detail: `${finding.isError() ? 'Order problem' : 'Order note'}: ${finding.problem}${where}.`,
+      });
+    }
+
+    return checks;
   }
 
   private variables(): SystemRow[] {

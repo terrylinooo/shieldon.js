@@ -4,7 +4,8 @@ import type { EventDispatcherInterface } from './contracts/event-dispatcher.js';
 import { BanEscalated } from './events/ban-escalated.js';
 import { IpBanned } from './events/ip-banned.js';
 import { VisitorBlocked } from './events/visitor-blocked.js';
-import { runStage, type InspectionPipeline } from './inspection/inspection-pipeline.js';
+import { runStage } from './inspection/inspection-pipeline.js';
+import type { PipelineRunner } from './inspection/pipeline-runner.js';
 import { RuleListRule } from './inspection/rules/rule-list-rule.js';
 import type { Stage } from './inspection/stage.js';
 import { Verdict } from './inspection/verdict.js';
@@ -22,8 +23,8 @@ export const VERSION = '1.0.0';
 export interface FirewallOptions {
   /** Where the events go; none are dispatched without one. */
   events?: EventDispatcherInterface | null;
-  /** Bans a challenged visitor for a while. */
-  temporaryBans?: TemporaryBans | null;
+  /** Bans a challenged visitor for a while: TemporaryBans, or StoredTemporaryBans (the length the settings store). */
+  temporaryBans?: Pick<TemporaryBans, 'ban' | 'announce'> | null;
   /** The clock of the events' times; the system clock by default. */
   clock?: Clock;
   /** Stores the bans a stage asks for (the honeypot). */
@@ -49,12 +50,12 @@ export class Firewall {
   static readonly VERSION = VERSION;
 
   private readonly events: EventDispatcherInterface | null;
-  private readonly temporaryBans: TemporaryBans | null;
+  private readonly temporaryBans: Pick<TemporaryBans, 'ban' | 'announce'> | null;
   private readonly clock: Clock;
   private readonly requestedBans: RequestedBans | null;
 
   constructor(
-    private readonly pipeline: InspectionPipeline,
+    private readonly pipeline: PipelineRunner,
     options: FirewallOptions = {},
   ) {
     this.events = options.events ?? null;

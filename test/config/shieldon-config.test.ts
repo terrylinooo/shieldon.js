@@ -7,6 +7,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { FrozenClock } from '../../src/clock/frozen-clock.js';
+import { StageRegistry } from '../../src/pipeline/stage-registry.js';
+import { TrapFile } from '../../src/honeypot/trap-file.js';
+import { TrapSet } from '../../src/honeypot/trap-set.js';
+import { Trap } from '../../src/honeypot/trap.js';
+import { InMemoryComponentRepository } from '../../src/storage/in-memory-component-repository.js';
 import { InvalidConfigError } from '../../src/config/invalid-config.js';
 import {
   readShieldonConfigFile,
@@ -42,6 +47,14 @@ describe('resolveShieldonConfig', () => {
       sessions: { driver: 'memory', cache: null },
       panel: null,
       clock: null,
+      pipeline: {
+        stages: StageRegistry.DEFAULT,
+        settings: {},
+        components: null,
+        traps: null,
+        routes: null,
+        resolver: null,
+      },
     });
   });
 
@@ -295,6 +308,64 @@ describe('resolveShieldonConfig', () => {
       message: 'clock must be a Clock: now().',
       key: 'clock',
     });
+  });
+});
+
+describe("the firewall's pipeline", () => {
+  const memory = { database: { driver: 'memory' } } as const;
+
+  it('takes the stages, the static settings and what the stages are built with', () => {
+    const components = new InMemoryComponentRepository();
+    const traps = new TrapSet([new Trap('/api/v2/hidden/7f3a9c2e', 'decoy', 'hiddenDecoy')], new Date(0));
+    const routes = { answering: () => null };
+    const resolver = { hostname: () => Promise.resolve(null), addresses: () => Promise.resolve([]) };
+    const settings = { rules: { ip: { allow: ['127.0.0.1'] } } };
+    const stages = { ip: true, frequency: true } as const;
+
+    expect(
+      resolveShieldonConfig({ ...memory, stages, settings, components, traps, routes, resolver }, {}).pipeline,
+    ).toEqual({
+      stages,
+      settings,
+      components,
+      traps,
+      routes,
+      resolver,
+    });
+    expect(
+      resolveShieldonConfig({ ...memory, traps: new TrapFile('/tmp/traps.json') }, {}).pipeline.traps,
+    ).toBeInstanceOf(TrapFile);
+  });
+
+  it('refuses each that does not fit, by name', () => {
+    for (const [given, message, key] of [
+      [
+        { stages: { mine: true } },
+        'stages.mine: true stands for one of Shieldon\'s own stages, and "mine" is none.',
+        'stages',
+      ],
+      [{ stages: ['ip'] }, 'stages must map stage ids to stages.', 'stages'],
+      [{ settings: [] }, 'settings must be an object: the static settings, nested by section.', 'settings'],
+      [{ components: {} }, 'components must be a ComponentRepository.', 'components'],
+      [{ traps: {} }, 'traps must be a TrapFile or a TrapSet.', 'traps'],
+      [{ routes: {} }, 'routes must be AppRoutes: answering().', 'routes'],
+      [{ resolver: {} }, 'resolver must be a HostnameResolver: hostname() and addresses().', 'resolver'],
+    ] as const) {
+      expect(refusal({ ...memory, ...given })).toEqual({ message, key });
+    }
+  });
+
+  it('passes on a failure that is not a refusal', () => {
+    const stages = new Proxy(
+      {},
+      {
+        ownKeys: () => {
+          throw new TypeError('broken');
+        },
+      },
+    );
+
+    expect(() => resolveShieldonConfig({ ...memory, stages }, {})).toThrow(TypeError);
   });
 });
 

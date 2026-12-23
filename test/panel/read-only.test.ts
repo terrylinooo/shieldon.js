@@ -12,6 +12,7 @@ import { RuleType } from '../../src/enums/rule-type.js';
 import { KeyedSecretBox } from '../../src/panel/keyed-secret-box.js';
 import { describeEdgeError, PanelEdge } from '../../src/panel/panel-edge.js';
 import { PanelSettings } from '../../src/panel/panel-settings.js';
+import { SettingsLoader } from '../../src/settings/settings-loader.js';
 import { checkQuery, isoSeconds } from '../../src/panel/query.js';
 import { Rule } from '../../src/rules/rule.js';
 import { InMemoryEdgeStateRepository } from '../../src/storage/in-memory-edge-state-repository.js';
@@ -20,7 +21,15 @@ import { FakeCloudflare } from '../fakes/fake-cloudflare.js';
 import { Client, type Answer } from './replay.js';
 import { loadSeed, SEED_SECRET, seconds, type SeededPanel } from './seed.js';
 import { closeServers, servePanel } from './support.js';
-import type { PanelOptions } from '../../src/panel/panel.js';
+import { Panel, type PanelOptions } from '../../src/panel/panel.js';
+import { PasswordHasher } from '../../src/panel/password-hasher.js';
+import { InspectionPipeline } from '../../src/inspection/inspection-pipeline.js';
+import { IpRule } from '../../src/inspection/rules/ip-rule.js';
+import { InvalidArgumentError } from '../../src/errors.js';
+import { InMemoryComponentRepository } from '../../src/storage/in-memory-component-repository.js';
+import { TrapSet } from '../../src/honeypot/trap-set.js';
+import { Trap } from '../../src/honeypot/trap.js';
+import { StaticAppRoutes } from '../../src/probes/static-app-routes.js';
 import { EdgeSyncResult } from '../../src/edge/edge-sync-result.js';
 import { FrozenClock } from '../../src/clock/frozen-clock.js';
 import { InMemoryCounterStore } from '../../src/storage/in-memory-counter-store.js';
@@ -151,7 +160,7 @@ describe('PanelEdge', () => {
   async function edgeOf(stored: Record<string, unknown>, statics: Record<string, unknown> = {}) {
     const repository = new InMemorySettingsRepository();
     await repository.put(new Map(Object.entries(stored)));
-    const settings = new PanelSettings(repository, box, statics);
+    const settings = new PanelSettings(new SettingsLoader(repository, statics), box);
     const state = new InMemoryEdgeStateRepository();
     const cloudflare = new FakeCloudflare();
 
@@ -271,6 +280,14 @@ describe('the System page', () => {
     expect(answer.health.checks.map((check) => [check.label, check.status])).toEqual([
       ['Settings', 'ok'],
       ['Stored credentials', 'ok'],
+      ['Inspection stages', 'ok'],
+      // The seed's stored order, its switches against the configuration, and what the order judge finds.
+      ['Inspection pipeline order', 'ok'],
+      ['Inspection pipeline order', 'ok'],
+      ['Inspection pipeline order', 'ok'],
+      ['Inspection pipeline order', 'warn'],
+      ['Inspection pipeline order', 'warn'],
+      ['Inspection pipeline order', 'ok'],
       ['Rule store', 'ok'],
       ['Firewall log', 'ok'],
       ['Audit log', 'ok'],
@@ -300,6 +317,63 @@ describe('the System page', () => {
     expect(check(failed, 'Cloudflare')).toEqual({ label: 'Cloudflare', status: 'fail', detail: 'Error' });
   });
 
+  it('warns when the firewall does not run what the Rule components page stores', async () => {
+    const code = await system(await loadSeed({ pipeline: new InspectionPipeline([new IpRule({})]) }));
+    expect(check(code, 'Inspection stages')).toMatchObject({ status: 'warn', detail: expect.stringContaining('InspectionPipeline built in code') as unknown });
+
+    const none = await loadSeed();
+    const panel = new Panel({ secretKey: SEED_SECRET, accounts: none.accounts, sessions: none.sessions, hasher: new PasswordHasher({ iterations: 10 }), clock: none.clock });
+    const answer = await system({ ...none, panel });
+    expect(check(answer, 'Inspection stages')).toMatchObject({ status: 'warn', detail: expect.stringContaining('no firewall pipeline') as unknown });
+    expect(check(answer, 'Inspection pipeline order')).toMatchObject({ status: 'ok', detail: 'The order is the one the configured stages give.' });
+  });
+
+  it('says when the pipeline cannot be built or read, and which stored ids are gone', async () => {
+    // A stored id of a component that no longer reads (9) is not gone; the seed's two components are.
+    const unread = new InMemoryComponentRepository();
+    unread.survey = () => Promise.resolve([[], new Map([[9, 'It does not read.']])] as const);
+    const broken = await loadSeed(
+      {},
+      { stages: { ip: { create: () => Promise.reject(new RangeError('no')) } }, components: unread },
+    );
+    await broken.settings.put(new Map([['pipeline.disabled', ['frequency', 'gone_stage', 'component:9']]]));
+    const answer = await system(broken);
+
+    expect(answer.health.checks.filter((item) => item.label.startsWith('Inspection'))).toEqual(
+      expect.arrayContaining([
+        { label: 'Inspection stages', status: 'fail', detail: 'RangeError' },
+        {
+          label: 'Inspection pipeline order',
+          status: 'warn',
+          detail:
+            'The stored order or switches name stages that are gone (component:1, component:2, gone_stage): they are left out; save the order on the Rule components page to forget them.',
+        },
+      ]),
+    );
+
+    const components = new InMemoryComponentRepository();
+    components.survey = failing;
+    const unreadable = await system(await loadSeed({}, { components }));
+    expect(check(unreadable, 'Inspection pipeline order')).toEqual({ label: 'Inspection pipeline order', status: 'fail', detail: 'Error' });
+  });
+
+  it('refuses settings of its own beside an ArrangedPipeline, which has its own', async () => {
+    const seeded = await loadSeed();
+
+    expect(() => new Panel({ secretKey: SEED_SECRET, accounts: seeded.accounts, pipeline: seeded.pipeline, settings: new InMemorySettingsRepository() })).toThrow(
+      "The panel reads the settings of the ArrangedPipeline it is given: leave out the panel's settings and staticSettings.",
+    );
+    expect(() => new Panel({ secretKey: SEED_SECRET, accounts: seeded.accounts, pipeline: seeded.pipeline, staticSettings: {} })).toThrow(
+      InvalidArgumentError,
+    );
+    expect(new Panel({ secretKey: SEED_SECRET, accounts: seeded.accounts, pipeline: seeded.pipeline, settings: seeded.settings })).toBeInstanceOf(Panel);
+    for (const own of [{ components: new InMemoryComponentRepository() }, { traps: new TrapSet([new Trap('/a/b/c', 'decoy', 'x')], new Date(0)) }, { routes: new StaticAppRoutes([]) }]) {
+      expect(() => new Panel({ secretKey: SEED_SECRET, accounts: seeded.accounts, pipeline: seeded.pipeline, ...own })).toThrow(
+        "The panel reads the components, traps and routes of the ArrangedPipeline it is given: leave out the panel's components, traps and routes.",
+      );
+    }
+  });
+
   it('says what fails, never a secret', async () => {
     const settings = new InMemorySettingsRepository();
     settings.all = failing;
@@ -313,6 +387,7 @@ describe('the System page', () => {
 
     expect(answer.health.checks.map((check) => [check.label, check.status])).toEqual([
       ['Settings', 'fail'],
+      ['Inspection stages', 'skip'],
       ['Rule store', 'fail'],
       ['Firewall log', 'ok'],
       ['Audit log', 'fail'],

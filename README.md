@@ -209,38 +209,112 @@ A SQLite file, opened by the package with `node:sqlite`:
 
 ```ts
 import { createServer } from 'node:http';
-import {
-  FrequencyFilter,
-  ImageCaptcha,
-  InspectionPipeline,
-  RuleListRule,
-  Shieldon,
-  shieldonHandler,
-  shieldonPanelHandler,
-} from 'shieldon';
+import { ImageCaptcha, Shieldon, shieldonHandler, shieldonPanelHandler } from 'shieldon';
 
 const shieldon = await Shieldon.create({
   database: { driver: 'sqlite', path: '/var/lib/myapp/shieldon.sqlite' },
   // At least 32 random characters, kept out of the code: openssl rand -base64 32
   panel: { secretKey: process.env['SHIELDON_PANEL_SECRET_KEY'] ?? '' },
+  // The firewall's stages by id, in their default order: `true` is
+  // Shieldon's own stage, built from `settings` and the stored settings.
+  stages: { ip: true, rule_list: true, trusted_bots: true, user_agent: true, frequency: true },
+  // The static settings, as the PHP package's config/shieldon.php has them.
+  settings: { rules: { ip: { allow: ['127.0.0.1'] } }, filters: { frequency: { per_second: 5, per_minute: 60 } } },
 });
 await shieldon.migrate(); // every table the stores need, the panel's included; idempotent
 
-const { rules, counters } = shieldon.stores;
-const pipeline = new InspectionPipeline([
-  new RuleListRule(rules, shieldon.clock),
-  new FrequencyFilter(counters, shieldon.clock, { perSecond: 5, perMinute: 60 }),
-]);
-
-// The firewall (temporary bans in `rules`), the CAPTCHA and its check,
-// and the challenge form's counters.
-const captcha = new ImageCaptcha(process.env['SHIELDON_CAPTCHA_SECRET'] ?? '', counters, shieldon.clock);
-const site = shieldonHandler(shieldon.middleware(pipeline, { captcha }), (req, res) => {
+// The firewall (temporary bans in the configured rules), the CAPTCHA and
+// its check, and the challenge form's counters.
+const captcha = new ImageCaptcha(
+  process.env['SHIELDON_CAPTCHA_SECRET'] ?? '',
+  shieldon.stores.counters,
+  shieldon.clock,
+);
+const site = shieldonHandler(shieldon.middleware({ captcha }), (req, res) => {
   res.end('Hello');
 });
 
-createServer(shieldonPanelHandler(shieldon.panelOptions({ pipeline }), site)).listen(3000);
+createServer(shieldonPanelHandler(shieldon.panelOptions(), site)).listen(3000);
 ```
+
+The firewall runs `shieldon.pipeline`, an `ArrangedPipeline`: the
+configured `stages`, Shieldon's own stages they leave out (switched off)
+and the components built in the panel, in the order and with the
+switches the panel's Rule components page stores. Each request reads the
+stored settings (and, while a component is switched on, the components
+table), and the stages are built again only when they or the components
+switched on have changed, so a change made in the panel, by this process
+or any other on the same database, is in force from the next request,
+without a restart. The components are kept in the database too (the
+`components` table `migrate()` creates, `SqlComponentRepository`); with
+`driver: 'memory'` everything, the components included, is this
+process's only. A stage switched off is never built. The length of a
+temporary ban is the stored `bans.temporary_seconds` too (the Settings
+page; `firewall({ banSeconds })` overrides it).
+Without `stages`, the configuration runs the PHP package's default list
+(`StageRegistry.DEFAULT`: `ip`, `rule_list`, `trusted_bots`, `honeypot`,
+`probes`, `user_agent`, `header`, `frequency`).
+
+An app's own stage goes in `stages` under its id: an instance, or a
+factory called only while the stage is switched on. A stage class with a
+static `describe()` tells the panel its name, its verdicts and its cost
+without being built:
+
+```ts
+import {
+  Action,
+  Reason,
+  Shieldon,
+  StageCost,
+  StageDescription,
+  StageKind,
+  Verdict,
+  type Stage,
+  type Visitor,
+} from 'shieldon';
+
+class AdminPathRule implements Stage {
+  static describe(): StageDescription {
+    return new StageDescription({
+      id: 'admin_paths',
+      name: 'Admin paths',
+      kind: StageKind.Rule,
+      verdicts: [Action.Deny],
+      cost: StageCost.Memory,
+    });
+  }
+
+  constructor(private readonly prefix: string) {}
+
+  inspect(visitor: Visitor): Verdict | null {
+    return visitor.path.startsWith(this.prefix) ? Verdict.deny(Reason.CustomRule, { detail: 'admin path' }) : null;
+  }
+}
+
+const shieldon = await Shieldon.create({
+  database: { driver: 'memory' },
+  stages: {
+    ip: true,
+    rule_list: true,
+    // Built only while it is switched on, again when the settings change.
+    admin_paths: { describe: AdminPathRule, create: () => new AdminPathRule('/wp-admin') },
+    frequency: true,
+  },
+});
+```
+
+The same objects can still be built by hand: an `InspectionPipeline` of
+stages you construct, in a `Firewall` of your own. The panel then only
+describes that pipeline (`panelOptions({ pipeline })`): the Rule
+components page's order and switches do not reach it, and the System
+page warns so. `panelOptions({ pipeline })` gives the panel the
+configured `components`, `traps` and `routes` to list and dry-run.
+
+An app's factory gets the settings and the layout it is built for; the
+panel's dry run reuses the stages the firewall built rather than calling
+it again. A factory or instance under the id of one of Shieldon's own
+stages (`ip`, `header`...) replaces how that stage is built, and the
+panel still lists it as Shieldon's stage of that id.
 
 MySQL, MariaDB or PostgreSQL run on the app's own connection: the
 `SqlConnection` adapter of
@@ -391,7 +465,8 @@ System page's health checks are those of the PHP package's
 `shieldon:doctor` that apply here: each store answers a
 read (the accounts, sessions, two-factor policy, rules, logs, audit log
 and edge sync state), the counter store counts, the stored credentials
-open with the secret key, and warnings when there is no Owner yet (run
+open with the secret key, the firewall's pipeline builds and its order
+passes the order check, and warnings when there is no Owner yet (run
 `npx shieldon admin create`), when the counters are one process's memory
 or one SQLite file, when `edge.dry_run` is on and when a listed edge
 firewall has not synced yet. Changing rules, settings, accounts,
@@ -453,14 +528,19 @@ passes every request outside the panel's path on. Give the panel the
 firewall's `visitors` (a `VisitorFactory` with your trusted proxies) so
 both see the same client address.
 
-The Rule components page shows the firewall's own pipeline: give it as
-`pipeline` (the same `InspectionPipeline` the firewall runs), with
-`components` (a `ComponentRepository`; `InMemoryComponentRepository` by
-default), `traps` (the honeypot's `TrapFile` or `TrapSet`) and `routes`
-(your `AppRoutes`) for its dry run and probe tester.
-`Shieldon.panelOptions({ pipeline, components, traps, routes })` passes
-them on. The order and switches the page shows over your pipeline are
-not applied to requests yet: the firewall runs the pipeline you build.
+The Rule components page shows and arranges the firewall's own pipeline:
+give the panel the `ArrangedPipeline` the firewall runs as `pipeline`
+(`Shieldon.panelOptions()` does), and the order and switches it stores
+are in force from the next request. Its stages, components
+(`ComponentRepository`: `SqlComponentRepository` on a database,
+`InMemoryComponentRepository` in memory),
+honeypot `traps` and `routes` are the pipeline's, which its dry run and
+probe tester use too; the panel then reads the pipeline's settings, so
+leave its `settings` and `staticSettings` out. An `InspectionPipeline`
+built by hand is only described there: its order and switches do not
+reach it, and the System page warns so; give the panel that pipeline's
+`components`, `traps` and `routes` so it lists them and its dry run
+runs them.
 
 The panel has its own accounts. The first Owner is created on the command
 line only, never on the web:
@@ -497,10 +577,9 @@ table (`PanelSqlSchema` creates it), `InMemoryAuditStore` in this
 process's memory, the newest 10 000 entries. The `audit`
 option and its types are experimental until the panel's audit log is
 complete: they may change in a minor release. With `Shieldon.create()`,
-`panelOptions()` gives every one of these stores from the configuration;
-`panelOptions({ pipeline, trustedProxy })` adds the firewall's pipeline,
-whose stages the dashboard lists, and the trusted-proxy preset the Edge
-page shows.
+`panelOptions()` gives every one of these stores from the configuration
+and the firewall's `ArrangedPipeline`; `panelOptions({ trustedProxy })`
+adds the trusted-proxy preset the Edge page shows.
 [PANEL.md](PANEL.md) says how the frontend is copied from the PHP
 repository and built, and where this server differs from the PHP one.
 

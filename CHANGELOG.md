@@ -311,10 +311,10 @@ The first release: the port of Shieldon 3.x Core, with a middleware for
   `pipeline.order`, `pipeline.enabled` and `pipeline.disabled`; the dry
   run runs only the stages checked in memory and stores nothing; a
   provider's test reads its list through `edgeHttp`.
-  - New: `InMemoryComponentRepository`, and the `Panel` options
-    `components`, `traps`, `routes` and `edgeRanges` (`EdgeRangesSource`,
-    `LoadedEdgeRanges`, experimental); `ShieldonPanelSetup` passes them
-    on. The dashboard's `status.stages` now lists the stages switched on
+  - New: `InMemoryComponentRepository`, and the `Panel` option
+    `edgeRanges` (`EdgeRangesSource`, `LoadedEdgeRanges`, experimental),
+    which `ShieldonPanelSetup` passes on (the components, honeypot traps
+    and routes are the `ArrangedPipeline`'s, below). The dashboard's `status.stages` now lists the stages switched on
     in that layout.
   - The frontend's words for this port also cover the Rule components
     page's and the Edge pages' hints no screenshot shows (the app's
@@ -325,9 +325,77 @@ The first release: the port of Shieldon 3.x Core, with a middleware for
     115 of them the read-only pages', screens included), and the Edge,
     EdgeBlocklist, EdgeRanges and Components screenshots match the
     baselines with 0 pixels apart, as do the earlier pages.
+- The firewall runs the pipeline the admin panel arranges (stage A of
+  the panel's writes): what the Rule components page stores
+  (`pipeline.order`, `pipeline.enabled`, `pipeline.disabled`) and the
+  components switched on are in force from the next request, in every
+  process sharing the settings store, without a restart.
+  - `ArrangedPipeline` (and `ArrangedPipelineOptions`, `ArrangedState`):
+    the firewall's pipeline from the app's stages, Shieldon's own and the
+    components, laid out by one `PipelineCatalog` (PHP's) that the
+    dashboard, the System page, `getPipeline`, `checkPipeline`,
+    `trialPipeline` and the probes read too. Each request reads the
+    stored settings; the stages switched on are built again only when
+    the settings or the components switched on changed, and a stage
+    switched off is never built.
+  - `StageRegistry` (and `StageMap`, `StageSpec`, `StageRegistration`,
+    `StageFactory`, `StageContext`, `RegisteredStage`): the app's stages
+    by id in their default order, each `true` (Shieldon's own), a Stage
+    instance or `{ create, describe? }`, a factory; `StageRegistry.DEFAULT`
+    is the PHP package's list. `BuiltinStageFactory` (and
+    `BuiltinStageDependencies`) builds Shieldon's own thirteen stages from
+    the settings, as PHP's `StageFactory`; `BuiltinStages.classOf()`.
+  - `SettingsLoader`: the settings in force (the PHP package's defaults,
+    the app's static settings, the stored settings), read the same way by
+    the firewall and the panel.
+  - `ShieldonConfig` gains `stages`, `settings` (the static settings),
+    `components`, `traps`, `routes` and `resolver`; `Shieldon.pipeline`
+    is the configured `ArrangedPipeline`, which `firewall(options)`,
+    `middleware(options)` and `panelOptions()` share.
+  - The System page lists the pipeline (`pipeline`, `pipeline_overrides`)
+    and checks it as PHP's doctor does (`Inspection stages`, built as a
+    request builds it, and `Inspection pipeline order`); it warns when the
+    panel describes an `InspectionPipeline` built by hand, which the
+    page's order and switches do not reach.
+  - The dry run and the probe tester build their stages as the firewall
+    does, so an app's stage registered with a factory runs there too;
+    the dry run reuses the stages the firewall built (an app's factory
+    is not called again, as PHP's container gives its singletons) and
+    builds the others for the stored layout.
+  - `SqlComponentRepository`: the components built in the panel in the
+    `components` table (the PHP package's `shieldon_components`, which
+    `SqlSchema` and `shieldon migrate` now create). `Shieldon.create()`
+    chooses it from `database.driver` (`stores.components`), so a
+    component stored and switched on through one process runs in every
+    process on the database; `components` in the configuration still
+    overrides it, and `driver: 'memory'` keeps them in memory.
+  - `StoredTemporaryBans`: `Shieldon.firewall()` bans a challenged
+    visitor for the stored `bans.temporary_seconds` in force (null there
+    for none), as the dashboard and the order check read it;
+    `banSeconds`, given, overrides it. `FirewallOptions.temporaryBans`
+    takes anything with TemporaryBans' `ban()` and `announce()`.
+  - A build of the pipeline from a read of the store older than the
+    build in place is not kept.
+  - For a pipeline built by hand, the `Panel` options `components`,
+    `traps` and `routes` come back (refused beside an `ArrangedPipeline`,
+    which has its own), and `panelOptions({ pipeline })` gives them from
+    the configuration.
+  - Real requests through the middleware prove it, on SQLite, MySQL and
+    PostgreSQL (`test/pipeline/arranged-pipeline.test.ts`).
 
 ### Changed
 
+- `Shieldon.firewall()` and `Shieldon.middleware()` take no pipeline: they
+  run `Shieldon.pipeline`. `Firewall`, `ResolveChallenge` and
+  `ResetCounters` take a `PipelineRunner` (an `InspectionPipeline` or an
+  `ArrangedPipeline`); `PipelineTrial` takes a build that may resolve
+  later.
+- The panel's `pipeline` option takes an `ArrangedPipeline`, whose
+  stages, components, traps, routes and settings the panel then reads
+  (its own `settings` and `staticSettings` are left out), or an
+  `InspectionPipeline` built by hand, only described. `panelOptions()`
+  gives the configured `ArrangedPipeline`; `panelOptions({ pipeline })`
+  a pipeline built by hand.
 - `VERSION` now lives on `Firewall` (`Firewall.VERSION`, as PHP's
   `Firewall::VERSION`); the root `VERSION` export stays as an alias, and
   the stage 0 placeholder module `src/version.ts` is gone.

@@ -18,9 +18,8 @@ import { LogEntry } from '../../src/logs/log-entry.js';
 import { LogQuery } from '../../src/logs/log-query.js';
 import { Role, roleGrant } from '../../src/enums/role.js';
 import { VisitorFactory } from '../../src/http/visitor-factory.js';
-import { FrequencyFilter } from '../../src/inspection/filters/frequency-filter.js';
+import { SqlComponentRepository } from '../../src/storage/sql/sql-component-repository.js';
 import { InspectionPipeline } from '../../src/inspection/inspection-pipeline.js';
-import { RuleListRule } from '../../src/inspection/rules/rule-list-rule.js';
 import { shieldonHandler } from '../../src/middleware/node-handler.js';
 import { CacheSessionStore } from '../../src/panel/cache-session-store.js';
 import { shieldonPanelHandler } from '../../src/panel/handlers.js';
@@ -46,10 +45,7 @@ import { SqlLogRepository } from '../../src/storage/sql/sql-log-repository.js';
 import { SqlRuleRepository } from '../../src/storage/sql/sql-rule-repository.js';
 import { SqlSchema } from '../../src/storage/sql/sql-schema.js';
 import { SqlSettingsRepository } from '../../src/storage/sql/sql-settings-repository.js';
-import { InMemoryComponentRepository } from '../../src/storage/in-memory-component-repository.js';
 import { LoadedEdgeRanges } from '../../src/panel/edge-ranges-source.js';
-import { TrapSet } from '../../src/honeypot/trap-set.js';
-import { Trap } from '../../src/honeypot/trap.js';
 import { FakeCaptcha } from '../fakes/fake-captcha.js';
 import { RecordingConnection } from '../fakes/recording-connection.js';
 import { TestDatabases } from '../fakes/test-databases.js';
@@ -67,6 +63,7 @@ const TABLES = [
   'pool_members',
   'edge_syncs',
   'edge_entries',
+  'components',
   'panel_users',
   'panel_sessions',
   'panel_files',
@@ -236,7 +233,7 @@ describe('Shieldon.create(), driver sqlite', () => {
     await shieldon.migrate();
     expect(
       await shieldon.database?.value("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 'env_%'"),
-    ).toBe(11);
+    ).toBe(12);
     await shieldon.close();
   });
 
@@ -306,21 +303,25 @@ describe('Shieldon.create(), drivers mysql and pgsql', () => {
 describe('what Shieldon builds over the stores', () => {
   it('a Firewall and the middleware pieces whose bans land in the configured rules', async () => {
     const path = join(dir, 'firewall.sqlite');
-    const shieldon = await Shieldon.create({ database: { path }, clock }, {});
+    const shieldon = await Shieldon.create(
+      {
+        database: { path },
+        clock,
+        stages: { rule_list: true, frequency: true },
+        settings: { filters: { frequency: { per_second: 2 } } },
+      },
+      {},
+    );
     await shieldon.migrate();
     const { rules, counters } = shieldon.stores;
-    const pipeline = new InspectionPipeline([
-      new RuleListRule(rules, clock),
-      new FrequencyFilter(counters, clock, { perSecond: 2 }),
-    ]);
     const captcha = new FakeCaptcha();
-    const parts = shieldon.middleware(pipeline, { banSeconds: 60, captcha });
+    const parts = shieldon.middleware({ banSeconds: 60, captcha });
 
     expect(parts.counters).toBe(counters);
     expect(parts.clock).toBe(clock);
     expect(parts.captcha).toBe(captcha);
     expect(parts.resolve).not.toBeNull();
-    expect(shieldon.middleware(pipeline)).toMatchObject({ captcha: null, resolve: null });
+    expect(shieldon.middleware()).toMatchObject({ captcha: null, resolve: null });
 
     const base = await serve(
       shieldonHandler({ ...parts, visitors: new VisitorFactory() }, (_req, res) => {
@@ -340,9 +341,16 @@ describe('what Shieldon builds over the stores', () => {
   });
 
   it('a Firewall without temporary bans, when told', async () => {
-    const shieldon = await Shieldon.create({ database: { driver: 'memory' }, clock }, {});
-    const pipeline = new InspectionPipeline([new FrequencyFilter(shieldon.stores.counters, clock, { perSecond: 1 })]);
-    const firewall = shieldon.firewall(pipeline, { banSeconds: null });
+    const shieldon = await Shieldon.create(
+      {
+        database: { driver: 'memory' },
+        clock,
+        stages: { frequency: true },
+        settings: { filters: { frequency: { per_second: 1 } } },
+      },
+      {},
+    );
+    const firewall = shieldon.firewall({ banSeconds: null });
     const visitor = new VisitorFactory().fromServerParams({ REMOTE_ADDR: '192.0.2.5', REQUEST_URI: '/' });
 
     await firewall.inspect(visitor);
@@ -351,7 +359,7 @@ describe('what Shieldon builds over the stores', () => {
 
     // The default: an hour.
     expect(shieldon.temporaryBans()).toEqual(shieldon.temporaryBans(3600));
-    expect(shieldon.firewall(pipeline)).toBeDefined();
+    expect(shieldon.firewall()).toBeDefined();
   });
 
   it("the panel's options over the configured stores, which mount as they are", async () => {
@@ -368,25 +376,21 @@ describe('what Shieldon builds over the stores', () => {
     expect(options.sessions).toBe(shieldon.stores.sessions);
     expect(options.twoFactorPolicy).toBe(shieldon.stores.twoFactorPolicy);
     expect(options.counters).toBe(shieldon.stores.counters);
-    expect(options.pipeline).toBeUndefined();
+    // The firewall's own pipeline, so the panel arranges what it runs.
+    expect(options.pipeline).toBe(shieldon.pipeline);
+    expect(options.staticSettings).toBeUndefined();
     expect(options.trustedProxy).toBeUndefined();
 
+    // A pipeline built by hand is described instead, with the static settings.
     const pipeline = new InspectionPipeline([]);
-    const components = new InMemoryComponentRepository();
-    const traps = new TrapSet([new Trap('/api/v2/hidden/7f3a9c2e', 'decoy', 'hiddenDecoy')], new Date(0));
-    const routes = { answering: () => null };
     const edgeRanges = new LoadedEdgeRanges();
-    const given = shieldon.panelOptions({
-      pipeline,
-      trustedProxy: 'cloudflare',
-      components,
-      traps,
-      routes,
-      edgeRanges,
-    });
+    const given = shieldon.panelOptions({ pipeline, trustedProxy: 'cloudflare', edgeRanges });
 
-    expect(given).toMatchObject({ pipeline, trustedProxy: 'cloudflare', components, traps, routes, edgeRanges });
-    expect(options.components).toBeUndefined();
+    expect(given).toMatchObject({ pipeline, staticSettings: {}, trustedProxy: 'cloudflare', edgeRanges });
+    // With the configured components, which the components table keeps.
+    expect(given.components).toBe(shieldon.stores.components);
+    expect(shieldon.stores.components).toBeInstanceOf(SqlComponentRepository);
+    expect(given.traps).toBeUndefined();
 
     const base = await serve(shieldonPanelHandler(options));
     const page = await fetch(`${base}/admin/login`);

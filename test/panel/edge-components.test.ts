@@ -21,17 +21,24 @@ import { InspectionPipeline } from '../../src/inspection/inspection-pipeline.js'
 import { IpRule } from '../../src/inspection/rules/ip-rule.js';
 import { StageDescription } from '../../src/inspection/stage-description.js';
 import { Verdict } from '../../src/inspection/verdict.js';
-import type { Visitor } from '../../src/inspection/visitor.js';
+import { Visitor } from '../../src/inspection/visitor.js';
 import { BuiltinStages } from '../../src/pipeline/builtin-stages.js';
-import { PipelineEntry } from '../../src/pipeline/pipeline-entry.js';
-import { StageSource } from '../../src/enums/stage-source.js';
 import { KeyedSecretBox } from '../../src/panel/keyed-secret-box.js';
 import { ComponentsApi } from '../../src/panel/components-api.js';
 import { EdgeBlocklistView } from '../../src/panel/edge-blocklist-view.js';
 import { PanelEdge } from '../../src/panel/panel-edge.js';
-import { PanelPipeline } from '../../src/panel/panel-pipeline.js';
 import { PanelSettings } from '../../src/panel/panel-settings.js';
-import { PanelStages } from '../../src/panel/panel-stages.js';
+import { FrozenClock } from '../../src/clock/frozen-clock.js';
+import { ComponentStage } from '../../src/components/component-stage.js';
+import { RuleListRule } from '../../src/inspection/rules/rule-list-rule.js';
+import type { ArrangedPipelineOptions } from '../../src/pipeline/arranged-pipeline.js';
+import { BuiltinStageFactory } from '../../src/pipeline/builtin-stage-factory.js';
+import { PipelineCatalog } from '../../src/pipeline/pipeline-catalog.js';
+import { StageRegistry } from '../../src/pipeline/stage-registry.js';
+import type { Settings } from '../../src/settings/settings.js';
+import { SettingsLoader } from '../../src/settings/settings-loader.js';
+import { InMemoryCounterStore } from '../../src/storage/in-memory-counter-store.js';
+import { InMemoryRuleRepository } from '../../src/storage/in-memory-rule-repository.js';
 import { TrustedBot } from '../../src/inspection/rules/trusted-bot.js';
 import type { PanelOptions } from '../../src/panel/panel.js';
 import { Rule } from '../../src/rules/rule.js';
@@ -40,7 +47,7 @@ import { InMemoryEdgeStateRepository } from '../../src/storage/in-memory-edge-st
 import { InMemorySettingsRepository } from '../../src/storage/in-memory-settings-repository.js';
 import { FakeCloudflare } from '../fakes/fake-cloudflare.js';
 import { Client, type Answer } from './replay.js';
-import { loadSeed, SEED_SECRET, seconds, type SeededPanel } from './seed.js';
+import { loadSeed, SEED_SECRET, SEED_STAGES, seconds, type SeededPanel } from './seed.js';
 import { closeServers, servePanel } from './support.js';
 
 afterEach(async () => {
@@ -70,8 +77,11 @@ async function signedIn(seeded: SeededPanel, username = 'ada'): Promise<Client> 
   return browser;
 }
 
-async function panelFor(options: Partial<PanelOptions> = {}): Promise<{ seeded: SeededPanel; browser: Client }> {
-  const seeded = await loadSeed(options);
+async function panelFor(
+  options: Partial<PanelOptions> = {},
+  arranged: Partial<ArrangedPipelineOptions> = {},
+): Promise<{ seeded: SeededPanel; browser: Client }> {
+  const seeded = await loadSeed(options, arranged);
 
   return { seeded, browser: await signedIn(seeded) };
 }
@@ -156,15 +166,15 @@ describe('the Edge pages', () => {
       forBans: (name: string, bans: readonly Rule[]) =>
         Promise.resolve(bans.map((rule) => ({ name, rule, held: false, reason: null, cidr: '192.0.2.0/24' }))),
     } as unknown as PanelEdge;
-    const settings = await new PanelSettings(seeded.settings, BOX).load();
+    const settings = await new PanelSettings(new SettingsLoader(seeded.settings), BOX).load();
     const page = await new EdgeBlocklistView(edge, seeded.rules, seeded.clock).page(settings, 'cloudflare', 'pending', '', 1, 50);
 
     expect(page.meta).toMatchObject({ total: 1, counts: { pending: 1 } });
   });
 
   it('refuses a provider that is not one, or one without credentials', async () => {
-    const settings = await new PanelSettings(new InMemorySettingsRepository(), BOX).load();
-    const edge = new PanelEdge(new PanelSettings(new InMemorySettingsRepository(), BOX), new InMemoryEdgeStateRepository(), new FakeCloudflare(), null);
+    const settings = await new PanelSettings(new SettingsLoader(new InMemorySettingsRepository()), BOX).load();
+    const edge = new PanelEdge(new PanelSettings(new SettingsLoader(new InMemorySettingsRepository()), BOX), new InMemoryEdgeStateRepository(), new FakeCloudflare(), null);
 
     await expect(edge.provider(settings, 'nope')).rejects.toThrow(InvalidEdgeSettingError);
     await expect(edge.provider(settings, 'cloudflare')).rejects.toThrow(
@@ -247,12 +257,65 @@ describe('the Rule components page', () => {
   });
 
   it('runs an app’s own stage, and builds the honeypot from the traps', async () => {
-    const pipeline = new InspectionPipeline([new IpRule({}), new BlockAdminStage()]);
-    const { browser } = await panelFor({ pipeline, traps: new TrapSet([new Trap('/api/v2/hidden/7f3a9c2e', 'decoy', 'hiddenDecoy')], new Date('2026-12-13T08:00:00Z')) });
+    const traps = new TrapSet([new Trap('/api/v2/hidden/7f3a9c2e', 'decoy', 'hiddenDecoy')], new Date('2026-12-13T08:00:00Z'));
+    const { browser } = await panelFor({}, { stages: { block_admin: new BlockAdminStage(), ...SEED_STAGES }, traps });
     const stages = body(await browser.send({ method: 'GET', path: '/api/components' }))['stages'] as { id: string; source: string }[];
 
     expect(stages.find((stage) => stage.id === 'block_admin')).toMatchObject({ source: 'app' });
 
+    const trial = async (path: string): Promise<Record<string, unknown>> =>
+      body(await browser.send({ method: 'POST', path: '/api/components/trial' }, { ip: '192.0.2.10', path }));
+
+    expect(await trial('/admin/x')).toMatchObject({ stage: 'block_admin', verdict: { action: 'deny', ban: null } });
+    expect(await trial('/api/v2/hidden/7f3a9c2e')).toMatchObject({ stage: 'honeypot', verdict: { action: 'deny' } });
+  });
+
+  it('runs in the dry run the stages the firewall built, not calling an app’s factory again', async () => {
+    let calls = 0;
+    const { seeded, browser } = await panelFor(
+      {},
+      {
+        stages: {
+          block_admin: {
+            create: () => {
+              calls++;
+
+              return new BlockAdminStage();
+            },
+            describe: BlockAdminStage,
+          },
+          ...SEED_STAGES,
+        },
+      },
+    );
+    const trial = async (input: Record<string, unknown>): Promise<Record<string, unknown>> =>
+      body(await browser.send({ method: 'POST', path: '/api/components/trial' }, { ip: '192.0.2.10', ...input }));
+    const firewall = await seeded.pipeline.current();
+
+    expect(await trial({ path: '/admin/x' })).toMatchObject({ stage: 'block_admin' });
+    expect(await trial({ path: '/admin/y' })).toMatchObject({ stage: 'block_admin' });
+    expect(calls).toBe(1);
+    expect(await seeded.pipeline.current()).toBe(firewall);
+  });
+
+  it('builds the stages of a dry run itself when the firewall cannot build its own', async () => {
+    const seed = new InMemoryComponentRepository([
+      Component.fromArray({ name: 'No admin', match: 'all', action: 'deny', conditions: [{ field: 'path', operator: 'prefix', value: '/admin' }] }, 1),
+    ]);
+    const components = Object.assign(Object.create(seed) as InMemoryComponentRepository, {
+      only: () => Promise.reject(new Error('The components cannot be read.')),
+    });
+    const { seeded, browser } = await panelFor({}, { components });
+
+    await expect(seeded.pipeline.current()).rejects.toThrow('The components cannot be read.');
+    expect(body(await browser.send({ method: 'POST', path: '/api/components/trial' }, { ip: '192.0.2.10', path: '/admin/x' }))).toMatchObject({
+      stage: 'component:1',
+    });
+  });
+
+  it('runs the instances of a pipeline built by hand, as its firewall does', async () => {
+    const pipeline = new InspectionPipeline([new IpRule({}), new BlockAdminStage()]);
+    const { browser } = await panelFor({ pipeline });
     const answer = body(await browser.send({ method: 'POST', path: '/api/components/trial' }, { ip: '192.0.2.10', path: '/admin/x' }));
 
     expect(answer).toMatchObject({ stage: 'block_admin', verdict: { action: 'deny', ban: null } });
@@ -261,7 +324,7 @@ describe('the Rule components page', () => {
   it('lists a component that does not fit, and leaves it out of the unknown ids', async () => {
     const components = new InMemoryComponentRepository();
     components.survey = () => Promise.resolve([[], new Map([[1, 'The conditions do not fit.']])] as const);
-    const { browser } = await panelFor({ components });
+    const { browser } = await panelFor({}, { components });
     const answer = body(await browser.send({ method: 'GET', path: '/api/components' }));
 
     expect(answer['broken']).toEqual([{ id: 1, stage: 'component:1', message: 'The conditions do not fit.', enabled: true }]);
@@ -288,7 +351,7 @@ describe('the Rule components page', () => {
         return 'env.show';
       },
     };
-    const { browser } = await panelFor({ routes });
+    const { browser } = await panelFor({}, { routes });
 
     expect(body(await browser.send({ method: 'POST', path: '/api/components/probes/test' }, { path: '/.env', method: 'post' }))).toMatchObject({
       route: 'env.show',
@@ -301,7 +364,11 @@ describe('the Rule components page', () => {
   });
 });
 
-describe('the stages the panel builds', () => {
+const defaults = new SettingsLoader(new InMemorySettingsRepository()).defaults();
+
+describe('the stages Shieldon builds from the settings', () => {
+  const clock = new FrozenClock(0);
+  const factory = new BuiltinStageFactory({ rules: new InMemoryRuleRepository(clock), counters: new InMemoryCounterStore(clock), clock });
   const settingsOf = async (stored: Record<string, unknown>, staticSettings = {}) => {
     const repository = new InMemorySettingsRepository();
 
@@ -309,14 +376,27 @@ describe('the stages the panel builds', () => {
       await repository.put(new Map([[key, value]]));
     }
 
-    return new PanelSettings(repository, BOX, staticSettings).load();
+    return new SettingsLoader(repository, staticSettings).load();
   };
 
-  it('builds none for an id that is not one of Shieldon’s own checked in memory', async () => {
-    expect(new PanelStages(await settingsOf({}), null, null).build(BuiltinStages.RULE_LIST, false)).toBeNull();
+  it('builds none for an id that is not one of Shieldon’s own', async () => {
+    expect(() => factory.build('nope', defaults, false)).toThrow('"nope" is not one of Shieldon\'s own stages.');
+    expect(factory.build(BuiltinStages.RULE_LIST, await settingsOf({ 'bans.escalation.enabled': true }), false)).toBeInstanceOf(RuleListRule);
   });
 
-  it('refuses probe groups and header lists that do not fit', async () => {
+  it('builds each of Shieldon’s own stages, of its class', () => {
+    for (const stageClass of BuiltinStages.CLASSES) {
+      const id = stageClass.describe().id;
+      const stage = factory.build(id, defaults, true);
+
+      // Without traps the honeypot lets every request through.
+      expect(id === BuiltinStages.HONEYPOT ? stage.inspect(new Visitor('192.0.2.1')) : stage).toSatisfy((built) =>
+        id === BuiltinStages.HONEYPOT ? built === null : built instanceof stageClass,
+      );
+    }
+  });
+
+  it('refuses probe groups, header lists and cookie names that do not fit', async () => {
     const cases: [Record<string, unknown>, string][] = [
       [{ probes: { catalogue: ['x'] } }, 'probes.catalogue must map group names to lists of patterns.'],
       [{ probes: { extra: { Bad: ['/x'] } } }, 'probes.extra must map group names'],
@@ -324,25 +404,27 @@ describe('the stages the panel builds', () => {
     ];
 
     for (const [staticSettings, message] of cases) {
-      const stages = new PanelStages(await settingsOf({}, staticSettings), null, null);
-      expect(() => stages.probeGroups()).toThrow(message);
+      const settings = await settingsOf({}, staticSettings);
+      expect(() => BuiltinStageFactory.probeGroups(settings)).toThrow(message);
     }
 
-    const headers = new PanelStages(await settingsOf({}, { rules: { header: { deny: ['x'] } } }), null, null);
-    expect(() => headers.build('header', false)).toThrow(InvalidArgumentError);
+    const headers = await settingsOf({}, { rules: { header: { deny: ['x'] } } });
+    expect(() => factory.build('header', headers, false)).toThrow(InvalidArgumentError);
+    const cookie = await settingsOf({}, { filters: { cookie: { name: 7 } } });
+    expect(() => factory.build('cookie', cookie, false)).toThrow('The setting filters.cookie.name must be a string.');
   });
 
   it('spares the trusted crawlers rules.trusted_bots gives, as PHP StageFactory::trustedBots()', async () => {
     interface Spares {
-      crawlers(crawlersChecked: boolean): TrustedBot[];
+      crawlers(settings: Settings, crawlersChecked: boolean): TrustedBot[];
     }
     const spared = async (bots: Record<string, unknown>, crawlersChecked = true): Promise<string[]> =>
-      (new PanelStages(await settingsOf({}, { rules: { trusted_bots: bots } }), null, null) as unknown as Spares)
-        .crawlers(crawlersChecked)
+      (factory as unknown as Spares)
+        .crawlers(await settingsOf({}, { rules: { trusted_bots: bots } }), crawlersChecked)
         .map((bot) => bot.name);
-    const defaults = TrustedBot.defaults().map((bot) => bot.name);
+    const defaultBots = TrustedBot.defaults().map((bot) => bot.name);
 
-    expect(await spared({})).toEqual(defaults);
+    expect(await spared({})).toEqual(defaultBots);
     expect(await spared({}, false)).toEqual([]);
     expect(await spared({ deny_impostors: false })).toEqual([]);
     expect(await spared({ defaults: false })).toEqual([]);
@@ -351,7 +433,7 @@ describe('the stages the panel builds', () => {
       'Trusted bot "other" needs at least one user agent and one domain.',
     );
     expect(await spared({ defaults: false, bots: { mine } })).toEqual(['mine']);
-    expect(await spared({ bots: { mine } })).toEqual([...defaults, 'mine']);
+    expect(await spared({ bots: { mine } })).toEqual([...defaultBots, 'mine']);
     expect(await spared({ defaults: false, bots: [] })).toEqual([]);
 
     for (const [bots, message] of [
@@ -366,20 +448,18 @@ describe('the stages the panel builds', () => {
   });
 
   it('adds the extra patterns to a group of the catalogue', async () => {
-    const stages = new PanelStages(await settingsOf({}, { probes: { catalogue: { dotfiles: ['/.env'] }, extra: { dotfiles: ['/.git'] } } }), null, null);
+    const settings = await settingsOf({}, { probes: { catalogue: { dotfiles: ['/.env'] }, extra: { dotfiles: ['/.git'] } } });
 
-    expect(stages.probeGroups()).toEqual({ dotfiles: ['/.env', '/.git'] });
+    expect(BuiltinStageFactory.probeGroups(settings)).toEqual({ dotfiles: ['/.env', '/.git'] });
   });
 });
 
 describe('the pipeline the panel reads', () => {
-  it('has no stage of its own for a component or a stage the app leaves out', async () => {
-    const pipeline = new PanelPipeline(new PanelSettings(new InMemorySettingsRepository(), BOX), new InMemoryComponentRepository(), null);
+  it('switches no component on by default, and leaves out a component stage of a pipeline built by hand', () => {
     const component = Component.fromArray({ name: 'x', match: 'any', action: 'deny', conditions: [{ field: 'path', operator: 'prefix', value: '/x' }] }, 1);
-    const entry = new PipelineEntry(component.describe(), StageSource.Panel, true, { component });
 
-    expect(() => pipeline.stageOf(entry)).toThrow("component:1 is not a stage of the app's pipeline.");
-    expect(PanelPipeline.componentsOn(await new PanelSettings(new InMemorySettingsRepository(), BOX).load())).toEqual([]);
+    expect(PipelineCatalog.componentsOn(defaults)).toEqual([]);
+    expect(StageRegistry.of([new IpRule({}), new ComponentStage(component)]).stages.map((stage) => stage.entry.id())).toEqual(['ip']);
   });
 });
 

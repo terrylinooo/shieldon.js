@@ -13,6 +13,7 @@ const TABLES = Object.freeze([
   'pool_members',
   'edge_syncs',
   'edge_entries',
+  'components',
 ] as const);
 
 /** One of Database.TABLES. */

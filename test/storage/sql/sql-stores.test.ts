@@ -15,12 +15,14 @@ import { Rule } from '../../../src/rules/rule.js';
 import { sha256Hex } from '../../../src/support/crypto.js';
 import { Database } from '../../../src/storage/sql/database.js';
 import { NodeSqliteConnection } from '../../../src/storage/sql/node-sqlite-connection.js';
+import { SqlComponentRepository } from '../../../src/storage/sql/sql-component-repository.js';
 import { SqlCounterStore } from '../../../src/storage/sql/sql-counter-store.js';
 import { SqlLogRepository } from '../../../src/storage/sql/sql-log-repository.js';
 import { SqlRuleRepository } from '../../../src/storage/sql/sql-rule-repository.js';
 import { SqlSchema } from '../../../src/storage/sql/sql-schema.js';
 import { SqlEdgeStateRepository } from '../../../src/storage/sql/sql-edge-state-repository.js';
 import { SqlSettingsRepository } from '../../../src/storage/sql/sql-settings-repository.js';
+import { componentRepositoryContract, sampleComponent } from '../../contracts/component-repository-contract.js';
 import { counterStoreContract } from '../../contracts/counter-store-contract.js';
 import { logRepositoryContract } from '../../contracts/log-repository-contract.js';
 import { ruleRepositoryContract } from '../../contracts/rule-repository-contract.js';
@@ -70,6 +72,7 @@ for (const dialect of TestDatabases.DIALECTS) {
     let logs: SqlLogRepository;
     let settings: SqlSettingsRepository;
     let edgeState: SqlEdgeStateRepository;
+    let components: SqlComponentRepository;
 
     beforeEach(async () => {
       const created = await TestDatabases.create(dialect);
@@ -85,6 +88,7 @@ for (const dialect of TestDatabases.DIALECTS) {
       logs = new SqlLogRepository(db);
       settings = new SqlSettingsRepository(db);
       edgeState = new SqlEdgeStateRepository(db);
+      components = new SqlComponentRepository(db, clock);
     });
 
     afterEach(async () => {
@@ -110,6 +114,54 @@ for (const dialect of TestDatabases.DIALECTS) {
 
     describe('settings', () => {
       settingsRepositoryContract(() => ({ settings }));
+    });
+
+    describe('components', () => {
+      componentRepositoryContract(() => ({ components }));
+    });
+
+    it('stores components with their times, and builds each row once per version', async () => {
+      const added = await components.add(sampleComponent('a'));
+      const [row] = await db.all(`SELECT created_at, updated_at FROM ${db.table('components')}`);
+
+      expect(Number(row?.['created_at'])).toBe(1_700_000_000);
+      expect(Number(row?.['updated_at'])).toBe(1_700_000_000);
+
+      const first = await components.find(added.id ?? 0);
+      expect(await components.find(added.id ?? 0)).toBe(first);
+
+      await components.update(sampleComponent('b', added.id ?? 0));
+      expect(await components.find(added.id ?? 0)).not.toBe(first);
+    });
+
+    it('sees a component another connection stored, from its next read', async () => {
+      const other = new SqlComponentRepository(new Database(db.connection, db.prefix), clock);
+      const before = await other.version();
+      const added = await components.add(sampleComponent('shared'));
+
+      expect(await other.version()).not.toBe(before);
+      expect((await other.find(added.id ?? 0))?.name).toBe('shared');
+    });
+
+    it('refuses a component row that does not fit when asked for it, and surveys it instead', async () => {
+      const good = await components.add(sampleComponent('good'));
+      const table = db.table('components');
+      const quote = (column: string): string => dialectQuote(db.dialect, column);
+
+      await db.run(
+        `INSERT INTO ${table} (${['name', 'description', 'match', 'action', 'conditions', 'created_at', 'updated_at'].map(quote).join(', ')}) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ['broken', '', 'some', 'deny', '{"cut off', 1, 1],
+      );
+      const [[fitting], broken] = await components.survey();
+      const [brokenId] = [...broken.keys()];
+
+      expect(fitting?.id).toBe(good.id);
+      expect(broken.get(brokenId ?? 0)).toMatch(/^Component \d+ in the components table does not fit: /);
+      await expect(components.all()).rejects.toThrow(/in the components table does not fit/);
+      await expect(components.find(brokenId ?? 0)).rejects.toThrow(/does not fit/);
+      expect((await components.only([good.id ?? 0])).map((item) => item.name)).toEqual(['good']);
+      expect(await components.count()).toBe(2);
+      expect(await components.delete(brokenId ?? 0)).toBe(true);
     });
 
     it('reads a stored setting that is not valid JSON as null', async () => {
@@ -262,6 +314,17 @@ describe('the MySQL and PostgreSQL statements', () => {
       'ON CONFLICT (name) DO UPDATE SET value = CASE WHEN "app_counters".expires_at <= ? THEN 1 ELSE "app_counters".value + 1 END',
     );
     expect(connection.sql()).toContain('WHERE ip = ? AND (expires_at IS NULL OR expires_at > ?) RETURNING attempts');
+  });
+
+  it('adds a component on PostgreSQL with RETURNING id, in one statement', async () => {
+    const { connection, db } = stores(Dialect.PostgreSql);
+    connection.answers.set('RETURNING id', [{ id: '9' }]);
+
+    const added = await new SqlComponentRepository(db, clock).add(sampleComponent('pg'));
+
+    expect(added.id).toBe(9);
+    expect(connection.statements.map(({ tx }) => tx)).toEqual([false]);
+    expect(connection.sql()).toContain('"created_at", "updated_at") VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id');
   });
 
   it('reads the rows PostgreSQL gives as text', async () => {

@@ -1,7 +1,7 @@
 /*
  * The SQLite example of README.md "Choosing the storage", run as written:
  * only the database file, the secret, the import of the package and the
- * port differ.
+ * port differ. What the panel stores reaches its firewall.
  */
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,7 +11,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { Database } from '../../src/storage/sql/database.js';
 import { NodeSqliteConnection } from '../../src/storage/sql/node-sqlite-connection.js';
+import { SqlSettingsRepository } from '../../src/storage/sql/sql-settings-repository.js';
 
 const root = resolve(import.meta.dirname, '../..');
 
@@ -76,9 +78,23 @@ describe('the README example of the storage configuration', () => {
     expect((await fetch(`${base}/shieldon/login`)).status).toBe(200);
 
     const connection = await NodeSqliteConnection.open(file);
+
+    // What the Rule components page stores, from another connection, is in
+    // force on the next request: the allow list off, user agents denied.
+    const stored = new SqlSettingsRepository(new Database(connection));
+    await stored.put(
+      new Map<string, unknown>([
+        ['pipeline.disabled', ['ip']],
+        ['rules.user_agent.deny', ['node']],
+      ]),
+    );
+    expect((await fetch(`${base}/`)).status).toBe(403);
+    await stored.forget('pipeline.disabled', 'rules.user_agent.deny');
+    expect(await (await fetch(`${base}/`)).text()).toBe('Hello');
+
     expect(
       await connection.all("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name LIKE 'shieldon_%'"),
-    ).toEqual([{ n: 11 }]);
+    ).toEqual([{ n: 12 }]);
     await connection.close();
   });
 });

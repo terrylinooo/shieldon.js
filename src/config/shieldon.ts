@@ -2,9 +2,8 @@ import { ResolveChallenge } from '../actions/resolve-challenge.js';
 import type { CaptchaInterface } from '../captcha/captcha-interface.js';
 import { SystemClock } from '../clock/system-clock.js';
 import type { Clock } from '../contracts/clock.js';
-import type { CounterStore } from '../contracts/counter-store.js';
-import type { AppRoutes } from '../contracts/app-routes.js';
 import type { ComponentRepository } from '../contracts/component-repository.js';
+import type { CounterStore } from '../contracts/counter-store.js';
 import type { EdgeStateRepository } from '../contracts/edge-state-repository.js';
 import type { LogRepository } from '../contracts/log-repository.js';
 import type { RuleRepository } from '../contracts/rule-repository.js';
@@ -12,8 +11,6 @@ import type { SettingsRepository } from '../contracts/settings-repository.js';
 import { DatabaseDriver } from '../enums/database-driver.js';
 import { StoreDriver } from '../enums/store-driver.js';
 import { Firewall, type FirewallOptions } from '../firewall.js';
-import type { TrapFile } from '../honeypot/trap-file.js';
-import type { TrapSet } from '../honeypot/trap-set.js';
 import type { InspectionPipeline } from '../inspection/inspection-pipeline.js';
 import type { ShieldonOptions } from '../middleware/shield.js';
 import type { AccountStore } from '../panel/account-store.js';
@@ -33,7 +30,11 @@ import { InMemoryAuditStore } from '../panel/in-memory-audit-store.js';
 import type { PanelAuditStore } from '../panel/panel-audit.js';
 import { SqlAuditStore } from '../panel/sql-audit-store.js';
 import type { PanelStorage, PanelVariable } from '../panel/system-api.js';
+import { ArrangedPipeline } from '../pipeline/arranged-pipeline.js';
+import { StoredTemporaryBans } from '../rules/stored-temporary-bans.js';
 import { TemporaryBans } from '../rules/temporary-bans.js';
+import { SettingsLoader } from '../settings/settings-loader.js';
+import { InMemoryComponentRepository } from '../storage/in-memory-component-repository.js';
 import { CacheCounterStore } from '../storage/cache/cache-counter-store.js';
 import { InMemoryCounterStore } from '../storage/in-memory-counter-store.js';
 import { InMemoryEdgeStateRepository } from '../storage/in-memory-edge-state-repository.js';
@@ -42,6 +43,7 @@ import { InMemoryRuleRepository } from '../storage/in-memory-rule-repository.js'
 import { InMemorySettingsRepository } from '../storage/in-memory-settings-repository.js';
 import { Database } from '../storage/sql/database.js';
 import { NodeSqliteConnection } from '../storage/sql/node-sqlite-connection.js';
+import { SqlComponentRepository } from '../storage/sql/sql-component-repository.js';
 import { SqlCounterStore } from '../storage/sql/sql-counter-store.js';
 import { SqlEdgeStateRepository } from '../storage/sql/sql-edge-state-repository.js';
 import { SqlLogRepository } from '../storage/sql/sql-log-repository.js';
@@ -70,6 +72,12 @@ export interface ShieldonStores {
   readonly logs: LogRepository;
   readonly settings: SettingsRepository;
   readonly edgeState: EdgeStateRepository;
+  /**
+   * The components built in the panel: `components` when the configuration
+   * gives one, else in the database (SqlComponentRepository), shared by
+   * every process on it, or this process's memory for driver memory.
+   */
+  readonly components: ComponentRepository;
   /** The filters' counters, the challenge form's limit, the panel's sign-in throttle and rate limits. */
   readonly counters: CounterStore;
   readonly accounts: AccountStore;
@@ -81,7 +89,13 @@ export interface ShieldonStores {
 
 /** How Shieldon.firewall() builds the Firewall, besides the stores and the clock. */
 export interface ShieldonFirewallOptions extends Omit<FirewallOptions, 'clock' | 'temporaryBans'> {
-  /** How long a temporary ban lasts, in seconds: 3600 by default; null for no temporary bans. */
+  /**
+   * How long a temporary ban lasts, in seconds; null for no temporary
+   * bans. Left out, the stored setting `bans.temporary_seconds` in force
+   * decides on each challenge (3600 by default; null there for none), as
+   * the panel's dashboard and order check read it. Given, it wins over
+   * that setting.
+   */
   banSeconds?: number | null;
 }
 
@@ -98,16 +112,16 @@ export type ShieldonMiddlewareParts = Required<
 
 /** What the app gives panelOptions() of its own: what it builds outside the configuration. */
 export interface ShieldonPanelSetup {
-  /** The firewall's pipeline: the stages the dashboard and the Rule components page list. */
+  /**
+   * A pipeline the app built by hand and runs in its own Firewall, for
+   * the dashboard and the Rule components page to describe. The page's
+   * order and switches do not reach it (the System page warns so). By
+   * default the panel gets `pipeline`, the configured ArrangedPipeline,
+   * which runs what the page stores.
+   */
   pipeline?: InspectionPipeline;
   /** The trusted-proxy preset of the firewall's VisitorFactory, such as "cloudflare"; none by default. */
   trustedProxy?: string | null;
-  /** The components built in the panel; this process's memory by default (PanelOptions.components). */
-  components?: ComponentRepository;
-  /** The firewall's honeypot traps, for the Rule components page's dry run. */
-  traps?: TrapFile | TrapSet;
-  /** The app's routes, which win over a scanner probe's pattern, for the probe tester. */
-  routes?: AppRoutes;
   /** The edge networks' ranges the Edge page lists (PanelOptions.edgeRanges). */
   edgeRanges?: EdgeRangesSource;
 }
@@ -131,6 +145,14 @@ export class Shieldon {
   /** The drivers the configuration chose, from the config, the environment or the defaults. */
   readonly drivers: ShieldonDrivers;
 
+  /**
+   * The firewall's pipeline: the configured stages (`stages`), Shieldon's
+   * own and the components built in the panel, in the order and with the
+   * switches the Rule components page stores, in force from the next
+   * request. firewall(), middleware() and panelOptions() share it.
+   */
+  readonly pipeline: ArrangedPipeline;
+
   /** The checked configuration, the panel's secret key included: a private field, so logging or serialising a Shieldon shows neither it nor the connection. */
   readonly #config: ResolvedShieldonConfig;
 
@@ -153,6 +175,20 @@ export class Shieldon {
       sessions: config.sessions.driver,
     });
     this.stores = Object.freeze(this.build(config));
+
+    const { stages, settings, traps, routes, resolver } = config.pipeline;
+
+    this.pipeline = new ArrangedPipeline({
+      settings: new SettingsLoader(this.stores.settings, settings),
+      stages,
+      components: this.stores.components,
+      rules: this.stores.rules,
+      counters: this.stores.counters,
+      clock: this.clock,
+      ...(resolver === null ? {} : { resolver }),
+      ...(traps === null ? {} : { traps }),
+      ...(routes === null ? {} : { routes }),
+    });
   }
 
   /**
@@ -205,31 +241,40 @@ export class Shieldon {
     return new TemporaryBans(this.stores.rules, this.clock, seconds);
   }
 
-  /** A Firewall over `pipeline`, with temporary bans in the configured rules and the configured clock. */
-  firewall(pipeline: InspectionPipeline, options: ShieldonFirewallOptions = {}): Firewall {
-    const { banSeconds = 3600, ...rest } = options;
+  /**
+   * A Firewall over `pipeline` (the ArrangedPipeline), with temporary bans
+   * in the configured rules and the configured clock: as long as the
+   * stored `bans.temporary_seconds` says (StoredTemporaryBans), or
+   * `banSeconds` when it is given.
+   */
+  firewall(options: ShieldonFirewallOptions = {}): Firewall {
+    const { banSeconds, ...rest } = options;
+    const temporaryBans =
+      banSeconds === undefined
+        ? new StoredTemporaryBans(this.stores.rules, this.clock, async () =>
+            (await this.pipeline.current()).settings.nullableInt('bans.temporary_seconds', 3600),
+          )
+        : banSeconds === null
+          ? null
+          : this.temporaryBans(banSeconds);
 
-    return new Firewall(pipeline, {
-      ...rest,
-      clock: this.clock,
-      temporaryBans: banSeconds === null ? null : this.temporaryBans(banSeconds),
-    });
+    return new Firewall(this.pipeline, { ...rest, clock: this.clock, temporaryBans });
   }
 
   /**
    * The middleware's options that need the stores: the Firewall (as
    * firewall() builds it), the CAPTCHA with its check over the configured
    * rules, the counters of the challenge form's limit and the clock.
-   * `shieldonHandler({ ...shieldon.middleware(pipeline, { captcha }), locale: 'fr' }, app)`
+   * `shieldonHandler({ ...shieldon.middleware({ captcha }), locale: 'fr' }, app)`
    * adds any other option.
    */
-  middleware(pipeline: InspectionPipeline, options: ShieldonMiddlewareSetup = {}): ShieldonMiddlewareParts {
+  middleware(options: ShieldonMiddlewareSetup = {}): ShieldonMiddlewareParts {
     const { captcha = null, ...firewall } = options;
 
     return {
-      firewall: this.firewall(pipeline, firewall),
+      firewall: this.firewall(firewall),
       captcha,
-      resolve: captcha === null ? null : new ResolveChallenge(this.stores.rules, pipeline, options.events ?? null),
+      resolve: captcha === null ? null : new ResolveChallenge(this.stores.rules, this.pipeline, options.events ?? null),
       counters: this.stores.counters,
       clock: this.clock,
     };
@@ -238,13 +283,13 @@ export class Shieldon {
   /**
    * The panel's options: the configuration's `panel` section over the
    * configured accounts, sessions, two-factor policy and counters. Give
-   * them to shieldonPanelHandler() or shieldonPanelMiddleware(). `setup`
-   * gives what the app builds itself: the firewall's pipeline, whose
-   * stages the dashboard and the Components page list; the trusted-proxy
-   * preset of its VisitorFactory ("cloudflare"), which the Edge page
-   * shows; its components, honeypot traps and routes, which the dry run
-   * and the probe tester use; and where the edge networks' ranges come
-   * from, which the Edge ranges page lists.
+   * them to shieldonPanelHandler() or shieldonPanelMiddleware(). The
+   * panel gets `pipeline`, so what the Rule components page stores is what
+   * the firewall runs. `setup` gives what the app builds itself: the
+   * trusted-proxy preset of its VisitorFactory ("cloudflare"), which the
+   * Edge page shows; where the edge networks' ranges come from, which the
+   * Edge ranges page lists; and, for an app that runs a pipeline it built
+   * by hand, that pipeline to describe instead.
    *
    * @throws {InvalidConfigError} when the configuration has no panel.
    */
@@ -260,11 +305,16 @@ export class Shieldon {
 
     return {
       ...panel,
-      ...(setup.pipeline === undefined ? {} : { pipeline: setup.pipeline }),
+      ...(setup.pipeline === undefined
+        ? { pipeline: this.pipeline }
+        : {
+            pipeline: setup.pipeline,
+            staticSettings: this.#config.pipeline.settings,
+            components: this.stores.components,
+            ...(this.#config.pipeline.traps === null ? {} : { traps: this.#config.pipeline.traps }),
+            ...(this.#config.pipeline.routes === null ? {} : { routes: this.#config.pipeline.routes }),
+          }),
       ...(setup.trustedProxy === undefined ? {} : { trustedProxy: setup.trustedProxy }),
-      ...(setup.components === undefined ? {} : { components: setup.components }),
-      ...(setup.traps === undefined ? {} : { traps: setup.traps }),
-      ...(setup.routes === undefined ? {} : { routes: setup.routes }),
       ...(setup.edgeRanges === undefined ? {} : { edgeRanges: setup.edgeRanges }),
       accounts: this.stores.accounts,
       sessions: this.stores.sessions,
@@ -393,6 +443,7 @@ export class Shieldon {
         logs: new InMemoryLogRepository(),
         settings: new InMemorySettingsRepository(),
         edgeState: new InMemoryEdgeStateRepository(),
+        components: config.pipeline.components ?? new InMemoryComponentRepository(),
         counters: counterStore,
         accounts: new InMemoryAccountStore(),
         twoFactorPolicy: new InMemoryTwoFactorPolicyStore(),
@@ -406,6 +457,7 @@ export class Shieldon {
       logs: new SqlLogRepository(db),
       settings: new SqlSettingsRepository(db),
       edgeState: new SqlEdgeStateRepository(db),
+      components: config.pipeline.components ?? new SqlComponentRepository(db, clock),
       counters: counterStore,
       accounts: new SqlAccountStore(db),
       twoFactorPolicy: new SqlTwoFactorPolicyStore(db),

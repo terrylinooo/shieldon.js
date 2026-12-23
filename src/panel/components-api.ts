@@ -1,18 +1,15 @@
-import { ComponentStage } from '../components/component-stage.js';
 import { Component } from '../components/component.js';
 import { Condition } from '../components/condition.js';
-import type { AppRoutes } from '../contracts/app-routes.js';
 import type { Clock } from '../contracts/clock.js';
 import type { RuleRepository } from '../contracts/rule-repository.js';
 import { ConditionField, conditionFieldOperators } from '../enums/condition-field.js';
 import { StageSource } from '../enums/stage-source.js';
 import { InvalidArgumentError } from '../errors.js';
-import type { TrapFile } from '../honeypot/trap-file.js';
-import type { TrapSet } from '../honeypot/trap-set.js';
-import type { Stage } from '../inspection/stage.js';
 import { Visitor } from '../inspection/visitor.js';
 import { IpAddress } from '../net/ip-address.js';
+import { BuiltinStageFactory } from '../pipeline/builtin-stage-factory.js';
 import { BuiltinStages } from '../pipeline/builtin-stages.js';
+import { PipelineCatalog } from '../pipeline/pipeline-catalog.js';
 import type { OrderFinding } from '../pipeline/order-finding.js';
 import { OrderJudge } from '../pipeline/order-judge.js';
 import type { PipelineEntry } from '../pipeline/pipeline-entry.js';
@@ -25,7 +22,6 @@ import type { PanelContext, PanelHandler } from './context.js';
 import { operation, type Operation } from './operations.js';
 import { PanelPipeline } from './panel-pipeline.js';
 import type { PanelSettings } from './panel-settings.js';
-import { PanelStages } from './panel-stages.js';
 import { invalid, json, type Reply } from './replies.js';
 
 /** The most stages an order may name (PHP `max:500`). */
@@ -57,10 +53,6 @@ export interface ComponentsData {
   settings: PanelSettings;
   rules: RuleRepository;
   clock: Clock;
-  /** The app's honeypot traps, for the dry run; null for none. */
-  traps: TrapFile | TrapSet | null;
-  /** The app's routes, which win over a probe's pattern; null for none. */
-  routes: AppRoutes | null;
 }
 
 /** "per_page" as a message names it: "per page". */
@@ -240,7 +232,7 @@ export class ComponentsApi {
   private async getPipeline(): Promise<Reply> {
     const { settings, layout, broken } = await this.data.pipeline.current();
     const schema = [...this.data.settings.schema.all().keys()];
-    const on = new Set(PanelPipeline.componentsOn(settings));
+    const on = new Set(PipelineCatalog.componentsOn(settings));
     const brokenIds = new Set([...broken.keys()].map((id) => `${Component.ID_PREFIX}${String(id)}`));
 
     return json(200, {
@@ -357,23 +349,22 @@ export class ComponentsApi {
       method: (input['method'] ?? 'GET') as string,
       path: (input['path'] ?? '/') as string,
     });
-    const stages = new PanelStages(settings, this.data.traps, this.data.routes);
-    const crawlers = (entry: PipelineEntry): boolean => {
-      const position = layout.enabled().findIndex((other) => other.id() === entry.id());
-      const bots = layout.enabled().findIndex((other) => other.id() === BuiltinStages.TRUSTED_BOTS);
-
-      return bots !== -1 && bots < position;
-    };
-    const trial = new PipelineTrial((entry): Stage => {
-      if (entry.component !== null) {
-        return new ComponentStage(entry.component);
-      }
-
-      // Shieldon's own stages are built from the settings in force, as
-      // the PHP package's StageFactory builds them; an app's stage is the
-      // one in its pipeline.
-      return stages.build(entry.id(), crawlers(entry)) ?? this.data.pipeline.stageOf(entry);
-    });
+    // The stages the firewall runs, as it runs them (PHP resolves them
+    // from the container): a stage the firewall has built is reused, so
+    // an app's factory is not called again; any other stage is built as
+    // the firewall builds it, for the stored layout (a trusted-crawler
+    // flag follows where the stored order puts the trusted crawlers), the
+    // components afresh (PipelineCatalog.build()).
+    const { catalog } = this.data.pipeline;
+    const running = await this.data.pipeline.running().catch(() => null);
+    const base = running?.layout ?? stored;
+    const built = new Map(
+      (running?.layout.enabled() ?? []).map((entry, index) => [entry.id(), running?.stages[index]] as const),
+    );
+    const trial = new PipelineTrial(
+      (entry) =>
+        (entry.component === null ? built.get(entry.id()) : undefined) ?? catalog.build(entry, base, settings),
+    );
     const result = await trial.run(layout, visitor);
     const { verdict } = result;
     const request = verdict.ban;
@@ -410,12 +401,11 @@ export class ComponentsApi {
    */
   private async getProbes(): Promise<Reply> {
     const { settings, layout } = await this.data.pipeline.current();
-    const stages = new PanelStages(settings, null, null);
-    const off = stages.offProbeGroups();
+    const off = BuiltinStageFactory.offProbeGroups(settings);
 
     return json(200, {
       enabled: layout.isEnabled(BuiltinStages.PROBES),
-      groups: Object.entries(stages.probeGroups()).map(([name, patterns]) => ({
+      groups: Object.entries(BuiltinStageFactory.probeGroups(settings)).map(([name, patterns]) => ({
         name,
         patterns: patterns.map((pattern) => pattern.toLowerCase()),
         enabled: !off.includes(name),
@@ -452,8 +442,9 @@ export class ComponentsApi {
       method: ((input['method'] ?? 'GET') as string).toUpperCase(),
       path: input['path'] as string,
     });
-    const match = new PanelStages(settings, null, null).probeCatalogue().find(visitor.normalizedPath);
-    const route = match === null ? null : (this.data.routes?.answering(visitor) ?? null);
+    const { builtins } = this.data.pipeline.catalog;
+    const match = builtins.probeCatalogue(settings).find(visitor.normalizedPath);
+    const route = match === null ? null : (builtins.routes?.answering(visitor) ?? null);
     const segments = ProbeCatalogue.segments(visitor.normalizedPath) ?? [];
 
     return json(200, {

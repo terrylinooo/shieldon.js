@@ -86,7 +86,7 @@ The intended differences, all in the frontend's words:
   ("The MCP server is not available in this port yet"),
   `edge.unreadable` (the Dashboard's and the Rules page's edge card: 'Run
   "npx shieldon migrate"'), `secret.hintConfig` (the Settings and Edge
-  pages' credential that the app's `staticSettings` give: "Comes from the
+  pages' credential that the app's static settings give: "Comes from the
   static settings the app gives, not stored here") and
   the Rule components page's and the Edge pages' words that no
   screenshot shows, which name the app's pipeline and static settings
@@ -97,10 +97,9 @@ The intended differences, all in the frontend's words:
   `blocklist.keepBanNote` (the remove dialog) and `ranges.manualList`
   (Azure's ranges only: "edit it below"). `components.how.config`,
   `components.resetConfirm` and `components.resetDone` say that saved
-  order and switches apply from the next request, as PHP's do: true once
-  the firewall applies the stored layout (see "Rule components" below);
-  the stage that makes the page save must do that, or reword them. It
-  adds three keys for this runtime's rows:
+  order and switches apply from the next request, as PHP's do: true,
+  since the firewall's ArrangedPipeline runs the stored layout (see "Rule
+  components" below). It adds three keys for this runtime's rows:
   `system.row.node` ("Node.js") and `system.state.rest_api.not_installed`
   / `system.state.mcp.not_installed` ("Not available in this port yet").
 - **The copied tests that read those words** (`test/system.test.tsx`,
@@ -226,12 +225,17 @@ configured ones), each this process's memory by default. Where the PHP
 package reads the Laravel app, here:
 
 - **Dashboard.** `status.stages` lists the stages switched on, in the
-  order the Rule components page shows them (below), by their class
-  names (`IpRule`, `component:<id>` for a rule component); `status.enabled` is true (the panel does
+  order the Rule components page shows them (below), which is the order
+  the firewall runs them in, by their class names (`IpRule`,
+  `component:<id>` for a rule component; an app's stage registered
+  without a class, by its id); `status.enabled` is true (the panel does
   not see whether the app runs the firewall), and `status.logs` says
   whether a `logs` store was given.
 - **Settings.** Each setting's `default` is the PHP package's
-  `config/shieldon.php` default with the app's `staticSettings` over it;
+  `config/shieldon.php` default with the app's static settings over it
+  (`Shieldon.create()`'s `settings`, the pipeline's `SettingsLoader`;
+  `staticSettings` for a panel without an `ArrangedPipeline`), the same
+  the firewall's stages are built from;
   the stored credentials are opened with `settingsSecrets` (a
   `KeyedSecretBox` under the panel's secret key by default) and never
   sent back.
@@ -259,7 +263,12 @@ package reads the Laravel app, here:
   these.
 - **System.** The rows are this runtime's: Shieldon's version, Node.js,
   `NODE_ENV`, the panel's path and idle sign-out with their
-  `SHIELDON_*` variables, the switches the settings hold, the edge
+  `SHIELDON_*` variables, the switches the settings hold, the pipeline
+  (`pipeline`: "10 of 15" stages on; `pipeline_overrides`: the stages the
+  Rule components page switched against the configured `stages`, with
+  `command: null` where PHP gives `php artisan shieldon:pipeline --reset`:
+  this port has no pipeline command yet; `shieldon pipeline --reset` is
+  to come with the CLI's pipeline commands), the edge
   firewalls, and the REST API and MCP server as not available in this
   port yet. The variables are the `SHIELDON_*` ones `Shieldon.create()`
   reads (the secret key only as set or not). The storage table says
@@ -270,6 +279,14 @@ package reads the Laravel app, here:
   - `Settings`: the static and the stored settings are valid;
   - `Stored credentials`: each one stored opens with `settingsSecrets`
     (fails when the secret key changed since; none stored, no check);
+  - `Inspection stages`: the firewall's pipeline built as a request
+    builds it ("10 of 15 on"; a failure names the error's class), or a
+    warning when the panel was given an `InspectionPipeline` built by
+    hand (the page's order and switches do not reach it) or no pipeline;
+  - `Inspection pipeline order`, as PHP's doctor checks it: whether the
+    order was saved, the stages switched against the configuration, the
+    stored ids no stage has any more (a warning) and what the order judge
+    finds (an error as a warning);
   - `Rule store`, `Firewall log`, `Audit log`, `Edge sync state`: each
     answers a read (`npx shieldon migrate` when a table is missing);
   - `Counter store`: a new counter starts at 1; `Counters on one server`
@@ -282,59 +299,117 @@ package reads the Laravel app, here:
     "npx shieldon admin create"'), `Panel sessions` and
     `Two-factor policy` answer a read.
 
-  PHP's checks of the components table and the pipeline order, the
-  honeypot and probes, the CAPTCHA driver, alerts, the queue, the trusted
-  proxy ranges' age, the gate mode and the logo are left out: this port
-  has no such configuration yet (its pipeline is the app's code), or the
-  panel is not given it. `runNetworkChecks` also asks each listed edge
+  PHP's checks of the components table, the honeypot and probes, the
+  CAPTCHA driver, alerts, the queue, the trusted proxy ranges' age, the
+  gate mode and the logo are left out: this port has no such
+  configuration yet, or the panel is not given it. `runNetworkChecks` also asks each listed edge
   firewall for its list through the `edgeHttp` client (`fetch()` by
   default). A failure is named by its class only, never with its
   message, which could hold a connection string.
 
 - **Rule components.** The PHP package's configuration
-  (`shieldon.stages`) is the stages of the `pipeline` option here, in
-  their order, switched on; Shieldon's own stages it leaves out follow,
-  switched off, and the components of the `components` option
-  (`ComponentRepository`, `InMemoryComponentRepository` by default) go
-  before the first filter, switched off, as PHP's `PipelineCatalog`
-  places them. What the page stores (`pipeline.order`,
-  `pipeline.enabled`, `pipeline.disabled`) goes over that, as in PHP.
-  A stage's `class` is its JavaScript class name; the contract's cases
-  compare the descriptions of Shieldon's own stages as PHP words them,
-  so the three whose Core description names this package's tools
+  (`shieldon.stages`) is the app's `stages` here (`Shieldon.create()`'s
+  `stages`, an `ArrangedPipeline`'s option): its stages by id, in their
+  default order, each `true` for one of Shieldon's own, a Stage
+  instance, or `{ create, describe? }`, a factory (`StageRegistry`;
+  `StageRegistry.DEFAULT`, PHP's list, by default). Shieldon's own
+  stages it leaves out follow, switched off, and the components of the
+  pipeline's `components` (`ComponentRepository`: on a database
+  `Shieldon.create()` gives `SqlComponentRepository`, the PHP package's
+  `components` table, so every process on it shares them;
+  `InMemoryComponentRepository` for `driver: 'memory'`) go before the first filter,
+  switched off, as PHP's `PipelineCatalog` places them. What the page
+  stores (`pipeline.order`, `pipeline.enabled`, `pipeline.disabled`)
+  goes over that, as in PHP (`PipelineLayout`). One `PipelineCatalog`
+  does this for the firewall and for every page: the dashboard, the
+  System page, `getPipeline`, `checkPipeline`, `trialPipeline` and the
+  probes read the same layout and build stages the same way. A stage's
+  `class` is its JavaScript class name; the contract's cases compare
+  the descriptions of Shieldon's own stages as PHP words them, so the
+  three whose Core description names this package's tools
   (`rule_list`, `honeypot`, `cookie`) are sent with the PHP package's
-  words (the frontend shows its own translations, not these). The
-  pipeline is read for its stages' classes and descriptions only. One
-  gap until the page can change it: the firewall runs the pipeline the
-  app builds in code, so the order and switches stored here (the seed's)
-  are shown and judged, not yet applied to requests; that comes with
-  the components' changes, with a Core builder that turns the stored
-  layout and the component store into the pipeline the firewall runs.
-  Until then two more gaps: the components have only the in-memory
-  store (no SQL `ComponentRepository` chosen by `database.driver` yet),
-  and a `ComponentStage` the app puts in its own pipeline is read as its
-  component from the `components` store, so the dashboard's
-  `status.stages` lists it (`component:<id>`) only when that store has
-  it and the stored switches turn it on.
+  words (the frontend shows its own translations, not these).
+
+  The firewall runs that layout: `ArrangedPipeline` reads the stored
+  settings on each request (one read of the settings store) and, while
+  a component is switched on, the components' version; it builds the
+  stages switched on again only when either changed (a stamp of every
+  stored setting and that version), and reuses them otherwise. Only the
+  stages switched on are built, so a stage switched off never runs its
+  constructor or its factory; Shieldon's own are built from the settings
+  in force (`BuiltinStageFactory`), as PHP's `StageFactory` builds them
+  from config/shieldon.php and the stored settings, so one switched on
+  in the panel works without app code. A change is in force from the
+  next request in every process that shares the settings store: the SQL
+  settings store is not cached (the System page's storage table says
+  so), so the bound is one request; an app whose own settings store
+  caches is as fresh as its cache. The components table is read on each
+  request while a component is switched on (not cached either; PHP's
+  `ComponentStore` keeps the rows in the settings cache), and a
+  component is built once per version of the rows. Requests that arrive
+  during a build wait for it; a failed build is not kept, nor a build
+  from a read older than the one in place. Any change to a stored
+  setting, even one no stage reads, builds the stages again; PHP builds
+  them again on each request instead (its container is per request).
+  There is no optional settings cache yet (PHP's `shieldon.settings.cache`
+  with its `cache_ttl`), so every request reads the settings store.
+
+  The length of a temporary ban is read the same way: `Shieldon.firewall()`
+  bans a challenged visitor for the stored `bans.temporary_seconds` in
+  force (`StoredTemporaryBans`; null there for none), which the
+  dashboard's `temporary_ban_seconds` and the order judge read too, as
+  PHP's `Firewall` reads it. `firewall({ banSeconds })` overrides it,
+  and the panel then still shows the stored value. `ipv6_prefix` is read
+  by the stages built from the settings; an app's own `RequestedBans`
+  passed to `firewall()` keeps the prefix it was built with.
+
+  An app's factory or instance under the id of one of Shieldon's own
+  stages replaces how that stage is built, as a container binding of the
+  stage's class does in PHP: the page still lists it as Shieldon's stage
+  of that id (its class, description and `source: builtin`), since PHP's
+  `PipelineCatalog` describes the configured class, not the binding.
+
+  An app that builds an `InspectionPipeline` by hand and runs it in a
+  Firewall of its own can still give it to the panel (`pipeline`): the
+  page then describes its stages, the dry run runs its instances, and
+  the `Inspection stages` health check warns that the page's order and
+  switches do not reach it. Its components, honeypot traps and routes
+  are the panel's `components`, `traps` and `routes` options (which
+  `panelOptions({ pipeline })` fills from the configuration; refused
+  beside an `ArrangedPipeline`, which has its own); the pipeline's own
+  `ComponentStage`s are not listed, the components come from that
+  repository. One gap remains: the panel does not change the pipeline
+  yet (`arrangePipeline` and the components' changes come with the next
+  stage), so until then the stores (`ArrangePipeline` over
+  `UpdateSettings`, a `ComponentRepository`'s `add()`) change it.
+
 - **Dry run and probe tester.** `trialPipeline` runs only the stages
-  checked in memory, as PHP does: Shieldon's own (`ip`, `user_agent`,
-  `header`, `honeypot`, `probes`) built from the settings in force, the
-  components, and an app stage described with `cost: memory` (the
-  pipeline's own instance, which must then read only the request).
-  The crawlers the honeypot and the probes spare a long ban are those of
-  `rules.trusted_bots` as PHP's `StageFactory` reads them: Shieldon's
-  defaults unless `defaults` is false, then the app's `bots` (a name
-  mapped to `user_agents` and `domains`). The honeypot needs the `traps` option (`TrapFile` or `TrapSet`); without
-  one it lets every request through, as the stage does without a trap
-  file. The probes' route check and `testProbe`'s `route` ask the
-  `routes` option (`AppRoutes`), null without one; `lookup` is always
-  false (this port cannot tell a route that looks the path up). The
-  visitor the routes get in the tester is the firewall's: the path, the
-  method and the `Host` header, with `host` and `scheme` null, as Core's
-  `VisitorFactory` leaves them (PHP gives the request's host and
-  scheme, which this port's firewall does not read either). The ban
-  a deciding stage asks for is shown only where the firewall would store
-  it (`RequestedBans`); nothing is counted or stored.
+  checked in memory, as PHP does. A stage the firewall's
+  `ArrangedPipeline` has built is reused, as PHP's container hands out
+  its singletons, so an app's factory is not called again for a dry run;
+  any other is built as the firewall builds it (`PipelineCatalog.build()`)
+  for the stored layout, so the trusted-crawler flag of the honeypot and
+  the probes follows the stored order, as in PHP, not the order being
+  tried; components are built afresh. Shieldon's own (`ip`, `user_agent`,
+  `header`, `honeypot`, `probes`) from the settings in force, the
+  components, and an app stage described with `cost: memory` (its
+  instance, or what its factory gives). The crawlers the honeypot and
+  the probes spare a long ban are those of `rules.trusted_bots` as PHP's
+  `StageFactory` reads them: Shieldon's defaults unless `defaults` is
+  false, then the app's `bots` (a name mapped to `user_agents` and
+  `domains`), while the trusted crawlers' stage runs before them in the
+  stored layout. The honeypot needs the pipeline's `traps` (`TrapFile`
+  or `TrapSet`); without them it lets every request through, as the
+  stage does without a trap file. The probes' route check and
+  `testProbe`'s `route` ask the pipeline's `routes` (`AppRoutes`), null
+  without them; `lookup` is always false (this port cannot tell a route
+  that looks the path up). The visitor the routes get in the tester is
+  the firewall's: the path, the method and the `Host` header, with
+  `host` and `scheme` null, as Core's `VisitorFactory` leaves them (PHP
+  gives the request's host and scheme, which this port's firewall does
+  not read either). The ban a deciding stage asks for is shown only
+  where the firewall would store it (`RequestedBans`); nothing is
+  counted or stored.
 - **Edge blocklist and ranges.** The blocklist reads the sync state
   (`edgeState`) and the bans, as PHP's `EdgeBlocklistView` does;
   `sync_queued` is always false (this port has no queue). The ranges are
@@ -368,8 +443,8 @@ PAGES=Login,Account,Dashboard,Rules,Logs,Audit,Users,Settings,System,Edge,EdgeBl
 The dev server's seed (`test/panel/seed.ts`) loads every section the
 read-only pages show at the seed's frozen time: the accounts, the rules,
 the 360 log entries, the 27 audit entries, the stored settings (the
-Cloudflare token sealed as the panel stores it), the pipeline (the PHP
-package's eight configured stages, the seed's stored order and switches
+Cloudflare token sealed as the panel stores it), the pipeline (an
+`ArrangedPipeline` of the PHP package's eight configured stages, the seed's stored order and switches
 as settings, and its two components) and the Cloudflare sync with a fake Cloudflare
 answering the network checks. The harness also runs on the built files alone
 (`node scripts/panel-screenshots.mjs --assets panel/public`) and

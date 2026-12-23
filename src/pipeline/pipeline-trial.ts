@@ -34,9 +34,9 @@ export interface TrialResult {
  */
 export class PipelineTrial {
   /**
-   * @param build Builds the stage of an entry that may run.
+   * @param build Builds the stage of an entry that may run (PipelineCatalog.build(), so the trial runs the stages the firewall would).
    */
-  constructor(private readonly build: (entry: PipelineEntry) => Stage) {
+  constructor(private readonly build: (entry: PipelineEntry) => Stage | Promise<Stage>) {
     Object.freeze(this);
   }
 
@@ -73,7 +73,7 @@ export class PipelineTrial {
         continue;
       }
 
-      verdict = await runStage(this.build(entry), visitor);
+      verdict = await runStage(await this.build(entry), visitor);
 
       if (verdict === null) {
         steps.push(new TrialStep(id, TrialOutcome.Passed));

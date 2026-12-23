@@ -23,8 +23,6 @@ import { AuditActorType } from '../../src/enums/audit-actor-type.js';
 import { AuditEvent } from '../../src/enums/audit-event.js';
 import { Reason } from '../../src/enums/reason.js';
 import { RuleType } from '../../src/enums/rule-type.js';
-import type { Stage } from '../../src/inspection/stage.js';
-import { InspectionPipeline } from '../../src/inspection/inspection-pipeline.js';
 import { LogEntry } from '../../src/logs/log-entry.js';
 import { AuditQuery } from '../../src/panel/audit-query.js';
 import { InMemoryAuditStore } from '../../src/panel/in-memory-audit-store.js';
@@ -32,14 +30,9 @@ import type { PanelAuditRecord } from '../../src/panel/panel-audit.js';
 import { KeyedSecretBox } from '../../src/panel/keyed-secret-box.js';
 import { Panel, type PanelOptions } from '../../src/panel/panel.js';
 import { PasswordHasher } from '../../src/panel/password-hasher.js';
-import { FrequencyFilter } from '../../src/inspection/filters/frequency-filter.js';
-import { HeaderRule } from '../../src/inspection/rules/header-rule.js';
-import { HoneypotRule } from '../../src/inspection/rules/honeypot-rule.js';
-import { IpRule } from '../../src/inspection/rules/ip-rule.js';
-import { ProbeRule } from '../../src/inspection/rules/probe-rule.js';
-import { RuleListRule } from '../../src/inspection/rules/rule-list-rule.js';
-import { TrustedBotRule } from '../../src/inspection/rules/trusted-bot-rule.js';
-import { UserAgentRule } from '../../src/inspection/rules/user-agent-rule.js';
+import { ArrangedPipeline, type ArrangedPipelineOptions } from '../../src/pipeline/arranged-pipeline.js';
+import type { StageMap } from '../../src/pipeline/stage-registry.js';
+import { SettingsLoader } from '../../src/settings/settings-loader.js';
 import { InMemoryComponentRepository } from '../../src/storage/in-memory-component-repository.js';
 import { Rule } from '../../src/rules/rule.js';
 import { InMemoryCounterStore } from '../../src/storage/in-memory-counter-store.js';
@@ -154,6 +147,8 @@ export interface SeededPanel {
   settings: InMemorySettingsRepository;
   edgeState: InMemoryEdgeStateRepository;
   cloudflare: FakeCloudflare;
+  /** The firewall's pipeline the panel reads and arranges. */
+  pipeline: ArrangedPipeline;
 }
 
 /** The audit entries recorded after the seed's (27), oldest first. */
@@ -169,19 +164,22 @@ function at(time: string): Date {
 }
 
 /**
- * The app's pipeline the seed's cases were taken with: the stages of the
- * PHP package's config/shieldon.php ("stages"), in their order. The seed's
- * stored order and switches (its `pipeline` section, loaded as settings)
- * and its components go over it on the Rule components page. The stages
- * are not built (no case runs a visitor through the firewall): the panel
- * reads only their classes, and builds those a dry run needs from the
- * settings.
+ * The app's stages the seed's cases were taken with: those of the PHP
+ * package's config/shieldon.php ("stages"), in their order, each
+ * Shieldon's own, built from the settings. The seed's stored order and
+ * switches (its `pipeline` section, loaded as settings) and its
+ * components go over them, in the panel and in the firewall alike.
  */
-function seedPipeline(): InspectionPipeline {
-  const configured = [IpRule, RuleListRule, TrustedBotRule, HoneypotRule, ProbeRule, UserAgentRule, HeaderRule, FrequencyFilter];
-
-  return new InspectionPipeline(configured.map((stage) => Object.create(stage.prototype) as Stage));
-}
+export const SEED_STAGES: StageMap = {
+  ip: true,
+  rule_list: true,
+  trusted_bots: true,
+  honeypot: true,
+  probes: true,
+  user_agent: true,
+  header: true,
+  frequency: true,
+};
 
 /** The seed's settings as stored: each credential sealed, as UpdateSettings stores it. */
 function storedSettings(seed: Seed, box: KeyedSecretBox): Map<string, unknown> {
@@ -207,7 +205,10 @@ function storedSettings(seed: Seed, box: KeyedSecretBox): Map<string, unknown> {
  * clock at its `now`. Passwords are hashed with few iterations, to keep
  * the replay fast (the iterations are the hasher's, so none is rehashed).
  */
-export async function loadSeed(options: Partial<PanelOptions> = {}): Promise<SeededPanel> {
+export async function loadSeed(
+  options: Partial<PanelOptions> = {},
+  arranged: Partial<ArrangedPipelineOptions> = {},
+): Promise<SeededPanel> {
   const seed = readSeed();
   const clock = new FrozenClock(seconds(seed.now));
   const accounts = new InMemoryAccountStore();
@@ -220,6 +221,21 @@ export async function loadSeed(options: Partial<PanelOptions> = {}): Promise<See
   const edgeState = new InMemoryEdgeStateRepository();
   const cloudflare = new FakeCloudflare();
   const settingsSecrets = new KeyedSecretBox(SEED_SECRET, 'shieldon settings');
+  const counters = new InMemoryCounterStore(clock);
+  // The app's static settings are the pipeline's, which the panel reads.
+  const { staticSettings, ...panelOptions } = options;
+  const handBuilt = options.pipeline !== undefined;
+  const pipeline = new ArrangedPipeline({
+    settings: new SettingsLoader(options.settings ?? settings, handBuilt ? {} : staticSettings),
+    stages: SEED_STAGES,
+    components: new InMemoryComponentRepository(
+      seed.components.map((data) => Component.fromArray(data, (data as { id: number }).id)),
+    ),
+    rules,
+    counters,
+    clock,
+    ...arranged,
+  });
   const policy = new InMemoryTwoFactorPolicyStore(
     enumCases(Role).filter((role) => seed.two_factor_policy.includes(role)),
   );
@@ -230,7 +246,7 @@ export async function loadSeed(options: Partial<PanelOptions> = {}): Promise<See
     clock,
     hasher,
     twoFactorPolicy: policy,
-    counters: new InMemoryCounterStore(clock),
+    counters,
     audit,
     rules,
     logs,
@@ -238,11 +254,8 @@ export async function loadSeed(options: Partial<PanelOptions> = {}): Promise<See
     settingsSecrets,
     edgeState,
     edgeHttp: cloudflare,
-    pipeline: seedPipeline(),
-    components: new InMemoryComponentRepository(
-      seed.components.map((data) => Component.fromArray(data, (data as { id: number }).id)),
-    ),
-    ...options,
+    pipeline,
+    ...(handBuilt ? options : panelOptions),
   });
 
   for (const rule of seed.rules) {
@@ -342,5 +355,5 @@ export async function loadSeed(options: Partial<PanelOptions> = {}): Promise<See
     }
   }
 
-  return { panel, seed, clock, accounts, sessions, audit, rules, logs, settings, edgeState, cloudflare };
+  return { panel, seed, clock, accounts, sessions, audit, rules, logs, settings, edgeState, cloudflare, pipeline };
 }

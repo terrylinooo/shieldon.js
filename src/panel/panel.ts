@@ -20,12 +20,17 @@ import { InMemoryTwoFactorPolicyStore } from './in-memory-two-factor-policy-stor
 import { KeyedSecretBox } from './keyed-secret-box.js';
 import type { PanelAuditStore } from './panel-audit.js';
 import { InMemoryAuditStore } from './in-memory-audit-store.js';
+import type { EdgeHttp } from '../contracts/edge-http.js';
 import type { AppRoutes } from '../contracts/app-routes.js';
 import type { ComponentRepository } from '../contracts/component-repository.js';
-import type { EdgeHttp } from '../contracts/edge-http.js';
 import type { TrapFile } from '../honeypot/trap-file.js';
 import type { TrapSet } from '../honeypot/trap-set.js';
 import { InMemoryComponentRepository } from '../storage/in-memory-component-repository.js';
+import { ArrangedPipeline } from '../pipeline/arranged-pipeline.js';
+import { BuiltinStageFactory } from '../pipeline/builtin-stage-factory.js';
+import { PipelineCatalog } from '../pipeline/pipeline-catalog.js';
+import { StageRegistry } from '../pipeline/stage-registry.js';
+import { SettingsLoader } from '../settings/settings-loader.js';
 import { ComponentsApi } from './components-api.js';
 import { EdgeApi } from './edge-api.js';
 import { type EdgeRangesSource, LoadedEdgeRanges } from './edge-ranges-source.js';
@@ -126,12 +131,17 @@ export interface PanelOptions {
   rules?: RuleRepository;
   /** The firewall's log: none is shown by default (an empty InMemoryLogRepository). */
   logs?: LogRepository;
-  /** The settings stored at run time, as the firewall reads them: this process's memory by default. */
+  /**
+   * The settings stored at run time, as the firewall reads them: this
+   * process's memory by default. With an ArrangedPipeline, the panel reads
+   * the pipeline's own settings: leave this out, or give the same store.
+   */
   settings?: SettingsRepository;
   /**
    * The app's static settings (the PHP package's config/shieldon.php), laid
    * over the defaults object by object: what the panel shows as each
-   * setting's default, and in force where nothing is stored.
+   * setting's default, and in force where nothing is stored. With an
+   * ArrangedPipeline they are its SettingsLoader's: leave this out.
    */
   staticSettings?: SettingsTree;
   /** Opens the stored credentials (edge.providers.*): a KeyedSecretBox under `secretKey` by default. */
@@ -141,17 +151,25 @@ export interface PanelOptions {
   /** The edge firewalls' HTTP client, for the System page's network checks: fetch() by default. */
   edgeHttp?: EdgeHttp;
   /**
-   * The firewall's pipeline: its stages are the configuration the Rule
-   * components page shows (in their order, switched on), with Shieldon's
-   * own stages it leaves out switched off, and the dashboard lists those
-   * switched on. None by default.
+   * The firewall's pipeline. An ArrangedPipeline (what
+   * `Shieldon.panelOptions()` gives) runs what the Rule components page
+   * shows and stores: its stages, components, settings, honeypot traps and
+   * routes are the panel's. An InspectionPipeline built by hand is only
+   * described: its stages are the configuration the page shows, but the
+   * page's order and switches do not reach it, and the System page warns
+   * so. None by default (the page then reaches no firewall either).
    */
-  pipeline?: InspectionPipeline;
-  /** The components built in the panel: this process's memory by default (InMemoryComponentRepository). */
+  pipeline?: ArrangedPipeline | InspectionPipeline;
+  /**
+   * For a pipeline built by hand only (with an ArrangedPipeline, the
+   * panel reads its own): the components the app builds ComponentStages
+   * from, listed on the Rule components page and the dashboard. None by
+   * default (an empty InMemoryComponentRepository).
+   */
   components?: ComponentRepository;
-  /** The app's honeypot traps, for the Rule components page's dry run: none by default (the honeypot then lets every request through, as without a trap file). */
+  /** For a pipeline built by hand only: the honeypot's traps, for the dry run. None by default (the honeypot then lets every request through). */
   traps?: TrapFile | TrapSet;
-  /** The app's routes, which win over a scanner probe's pattern, for the probe tester: none by default. */
+  /** For a pipeline built by hand only: the app's routes, which win over a scanner probe's pattern, for the probe tester and the dry run. None by default. */
   routes?: AppRoutes;
   /**
    * The edge networks' ranges the Edge page lists: the ones Shieldon
@@ -343,12 +361,29 @@ export class Panel {
 
     const rules = options.rules ?? new InMemoryRuleRepository(clock);
     const logs = options.logs ?? new InMemoryLogRepository();
-    const settingsStore = options.settings ?? new InMemorySettingsRepository();
-    const settings = new PanelSettings(
-      settingsStore,
-      options.settingsSecrets ?? new KeyedSecretBox(options.secretKey, 'shieldon settings'),
-      options.staticSettings,
-    );
+    const given = options.pipeline;
+
+    if (given instanceof ArrangedPipeline && (options.staticSettings !== undefined || (options.settings ?? given.settings.repository) !== given.settings.repository)) {
+      throw new InvalidArgumentError(
+        "The panel reads the settings of the ArrangedPipeline it is given: leave out the panel's settings and staticSettings.",
+      );
+    }
+
+    if (
+      given instanceof ArrangedPipeline &&
+      (options.components !== undefined || options.traps !== undefined || options.routes !== undefined)
+    ) {
+      throw new InvalidArgumentError(
+        'The panel reads the components, traps and routes of the ArrangedPipeline it is given: leave out the panel\'s components, traps and routes.',
+      );
+    }
+
+    const loader =
+      given instanceof ArrangedPipeline
+        ? given.settings
+        : new SettingsLoader(options.settings ?? new InMemorySettingsRepository(), options.staticSettings);
+    const settingsStore = loader.repository;
+    const settings = new PanelSettings(loader, options.settingsSecrets ?? new KeyedSecretBox(options.secretKey, 'shieldon settings'));
     const edge = new PanelEdge(
       settings,
       options.edgeState ?? new InMemoryEdgeStateRepository(),
@@ -356,7 +391,27 @@ export class Panel {
       options.trustedProxy ?? null,
     );
     const logging = options.logs !== undefined;
-    const pipeline = new PanelPipeline(settings, options.components ?? new InMemoryComponentRepository(), options.pipeline ?? null);
+    const pipeline =
+      given instanceof ArrangedPipeline
+        ? new PanelPipeline(settings, given.catalog, 'arranged', given)
+        : new PanelPipeline(
+            settings,
+            // A pipeline built by hand is described from its stages; their
+            // instances are what the dry run runs, as the firewall does.
+            new PipelineCatalog(
+              given === undefined ? StageRegistry.from({}) : StageRegistry.of(given.list()),
+              options.components ?? new InMemoryComponentRepository(),
+              new BuiltinStageFactory({
+                rules,
+                counters,
+                clock,
+                ...(options.traps === undefined ? {} : { traps: options.traps }),
+                ...(options.routes === undefined ? {} : { routes: options.routes }),
+              }),
+            ),
+            given === undefined ? 'none' : 'code',
+            null,
+          );
     const firewallApi = new FirewallApi({ rules, logs, settings, edge, clock, pipeline, logging });
     const edgeApi = new EdgeApi({ settings, edge, rules, clock, ranges: options.edgeRanges ?? new LoadedEdgeRanges() });
     const componentsApi = new ComponentsApi({
@@ -364,8 +419,6 @@ export class Panel {
       settings,
       rules,
       clock,
-      traps: options.traps ?? null,
-      routes: options.routes ?? null,
     });
     const adminApi = new AdminApi(auditStore, this.accounts, policy);
     const settingsApi = new SettingsApi(settings);
@@ -374,6 +427,7 @@ export class Panel {
       logs,
       audit: auditStore,
       settings,
+      pipeline,
       edge,
       policy,
       accounts: this.accounts,
