@@ -1,12 +1,24 @@
 import { parseArgs } from 'node:util';
 import { VERSION } from '../firewall.js';
+import type { ShieldonEnv } from '../config/shieldon-config.js';
 import { ADMIN_USAGE, AdminCommand } from './admin.js';
+import type { GivenConfig } from './config-source.js';
+import { MIGRATE_USAGE, MigrateCommand } from './migrate.js';
 import { type CliIo, Prompt } from './prompt.js';
+
+/** What an app's own script gives the command line (shieldonCli()). */
+export interface MainOptions {
+  /** The app's configuration, its connection included: --sqlite and --config are then refused. */
+  config?: GivenConfig;
+  /** The SHIELDON_* variables: `process.env` by default. */
+  env?: ShieldonEnv;
+}
 
 const USAGE = `Usage: shieldon <command> [options]
 
 Commands:
   admin <task>     Manage the admin panel's accounts (shieldon admin --help)
+  migrate          Create the tables the configured stores need (shieldon migrate --help)
 
 Options:
   -h, --help       Show this help
@@ -18,7 +30,7 @@ Options:
  *
  * @internal Not exported from the package root.
  */
-export async function main(argv: readonly string[], io: CliIo): Promise<number> {
+export async function main(argv: readonly string[], io: CliIo, options: MainOptions = {}): Promise<number> {
   let parsed;
 
   try {
@@ -58,10 +70,36 @@ export async function main(argv: readonly string[], io: CliIo): Promise<number> 
     return 0;
   }
 
+  if (command === 'migrate' && values.help) {
+    io.stdout.write(MIGRATE_USAGE);
+
+    return 0;
+  }
+
   if (command === undefined || values.help) {
     (values.help ? io.stdout : io.stderr).write(USAGE);
 
     return values.help ? 0 : 1;
+  }
+
+  const report = {
+    info: (message: string) => io.stdout.write(`${message}\n`),
+    error: (message: string) => io.stderr.write(`${message}\n`),
+  };
+  const context = { config: options.config, env: options.env ?? process.env };
+
+  if (command === 'migrate') {
+    if (task !== undefined) {
+      io.stderr.write(`Unexpected argument "${positionals.slice(1).join(' ')}".\n\n${MIGRATE_USAGE}`);
+
+      return 1;
+    }
+
+    return new MigrateCommand(
+      { sqlite: values.sqlite, prefix: values.prefix, config: values.config },
+      report,
+      context,
+    ).run();
   }
 
   if (command !== 'admin') {
@@ -91,10 +129,8 @@ export async function main(argv: readonly string[], io: CliIo): Promise<number> 
         config: values.config,
       },
       prompt,
-      {
-        info: (message) => io.stdout.write(`${message}\n`),
-        error: (message) => io.stderr.write(`${message}\n`),
-      },
+      report,
+      context,
     ).run();
   } finally {
     prompt.close();

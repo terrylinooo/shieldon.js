@@ -1,39 +1,28 @@
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { SystemClock } from '../clock/system-clock.js';
-import type { AccountStore } from '../panel/account-store.js';
+import type { ShieldonEnv } from '../config/shieldon-config.js';
 import type { SessionStore } from '../panel/session-store.js';
 import { Role } from '../enums/role.js';
-import { InvalidArgumentError } from '../errors.js';
 import { Accounts, AccountError } from '../panel/accounts.js';
 import { PanelSqlSchema } from '../panel/panel-sql-schema.js';
 import { PasswordHasher } from '../panel/password-hasher.js';
-import { SqlAccountStore } from '../panel/sql-account-store.js';
-import { SqlSessionStore } from '../panel/sql-session-store.js';
 import { enumTryFrom } from '../support/enum.js';
-import { Database } from '../storage/sql/database.js';
-import { NodeSqliteConnection } from '../storage/sql/node-sqlite-connection.js';
 import type { Account } from '../panel/account.js';
+import { type GivenConfig, openSource, type PanelStores, type SourceArgs } from './config-source.js';
 import type { Prompt } from './prompt.js';
 
 /** The options of `shieldon admin`, as parseArgs reads them. */
-export interface AdminArgs {
+export interface AdminArgs extends SourceArgs {
   task: string | undefined;
   username: string | undefined;
   name: string | undefined;
   role: string;
   passwordStdin: boolean;
-  sqlite: string | undefined;
-  prefix: string | undefined;
-  config: string | undefined;
 }
 
-/** What a config module gives the command: the panel's stores. */
-interface Stores {
-  accounts: AccountStore;
-  sessions: SessionStore | null;
-  hasher: PasswordHasher;
-  close: () => Promise<void>;
+/** What the app gives a command run from its own script (shieldonCli()), and the environment. */
+export interface CommandContext {
+  config?: GivenConfig | undefined;
+  env: ShieldonEnv;
 }
 
 /** The messages of a run: what goes to standard output, and what to standard error. */
@@ -54,10 +43,22 @@ Tasks:
   list                   List the accounts
 
 Where the accounts are (one of):
-  --sqlite <file>        A SQLite database (node:sqlite); its tables are created
-  --prefix <prefix>      The table prefix with --sqlite ("shieldon_" by default)
-  --config <module>      A module whose default export is (or resolves to)
-                         { accounts, sessions?, hasher? }: the panel's options
+  --sqlite <file>        A SQLite database (node:sqlite)
+  --config <file.json>   A configuration: { "database": { "driver", "path", "prefix" },
+                         "counters", "panel": { "sessions" } }, as Shieldon.create() takes
+  --config <module>      A module whose default export is (or resolves to) a
+                         configuration, or { accounts, sessions?, hasher? }: the
+                         panel's options
+  (neither)              The SHIELDON_DB_DRIVER, SHIELDON_DB_PATH, ... variables
+  --prefix <prefix>      The table prefix ("shieldon_" by default; not with a
+                         module of the panel's options, nor with shieldonCli())
+
+The panel's tables are created when missing. The command reads the database
+and panel.sessions of a configuration, and the SHIELDON_DB_* and
+SHIELDON_PANEL_SESSIONS_DRIVER variables fill in what it leaves out; the
+panel's secret key and the counters are the server's, never needed here. For
+MySQL or PostgreSQL, run the command from a script of the app's, which gives it
+the connection: shieldonCli() (README).
 
 Options:
   --name <name>          The display name (create)
@@ -65,40 +66,6 @@ Options:
   --password-stdin       Read the password from standard input instead of asking
   -h, --help             Show this help
 `;
-
-/** The panel's options a config module exports, or a function that makes them. */
-async function fromConfig(file: string): Promise<Stores> {
-  const module = (await import(pathToFileURL(resolve(file)).href)) as { default?: unknown };
-  const exported = typeof module.default === 'function' ? await (module.default as () => unknown)() : module.default;
-  const options = (exported ?? {}) as Partial<Record<'accounts' | 'sessions' | 'hasher', unknown>>;
-  const accounts = options.accounts as Partial<AccountStore> | undefined;
-
-  if (typeof accounts?.findByUsername !== 'function' || typeof accounts.insert !== 'function') {
-    throw new InvalidArgumentError(
-      `${file} must export by default the panel's options, with an AccountStore as "accounts".`,
-    );
-  }
-
-  return {
-    accounts: accounts as AccountStore,
-    sessions: (options.sessions as SessionStore | undefined) ?? null,
-    hasher: options.hasher instanceof PasswordHasher ? options.hasher : new PasswordHasher(),
-    close: () => Promise.resolve(),
-  };
-}
-
-async function fromSqlite(file: string, prefix: string | undefined): Promise<Stores> {
-  const connection = await NodeSqliteConnection.open(file);
-  const db = new Database(connection, prefix);
-  await new PanelSqlSchema(db).create();
-
-  return {
-    accounts: new SqlAccountStore(db),
-    sessions: new SqlSessionStore(db),
-    hasher: new PasswordHasher(),
-    close: () => connection.close(),
-  };
-}
 
 function roleName(role: Role): string {
   return role.charAt(0).toUpperCase() + role.slice(1);
@@ -121,6 +88,7 @@ export class AdminCommand {
     private readonly args: AdminArgs,
     private readonly prompt: Prompt,
     private readonly report: Report,
+    private readonly context: CommandContext = { env: {} },
   ) {}
 
   /** Run the task; resolves to the exit code. */
@@ -133,26 +101,26 @@ export class AdminCommand {
       return 1;
     }
 
-    if ((this.args.sqlite === undefined) === (this.args.config === undefined)) {
-      this.report.error('Say where the accounts are: --sqlite <file> or --config <module>, one of them.');
-
-      return 1;
-    }
-
-    if (this.args.prefix !== undefined && this.args.sqlite === undefined) {
-      this.report.error('--prefix goes with --sqlite: a --config module gives its stores with their own prefix.');
-
-      return 1;
-    }
-
-    let stores: Stores;
+    let stores: PanelStores;
+    let close = (): Promise<void> => Promise.resolve();
 
     try {
-      stores =
-        this.args.config === undefined
-          ? await fromSqlite(this.args.sqlite ?? '', this.args.prefix)
-          : await fromConfig(this.args.config);
+      const source = await openSource(this.args, this.context.config, this.context.env);
+
+      if (source.kind === 'stores') {
+        stores = source.stores;
+      } else {
+        const { shieldon, database, hasher } = source;
+        close = () => shieldon.close();
+        stores = {
+          accounts: shieldon.stores.accounts,
+          sessions: shieldon.stores.sessions,
+          hasher: hasher ?? new PasswordHasher(),
+        };
+        await new PanelSqlSchema(database).create();
+      }
     } catch (error) {
+      await close();
       this.report.error(error instanceof Error ? error.message : 'The accounts could not be opened.');
 
       return 1;
@@ -180,7 +148,7 @@ export class AdminCommand {
 
       throw error;
     } finally {
-      await stores.close();
+      await close();
     }
   }
 

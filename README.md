@@ -193,6 +193,186 @@ covers each step in full, and
 [Frameworks](https://terrylinooo.github.io/shieldon.js/guide/frameworks.html)
 shows Express, Fastify, Koa, Hono, NestJS and Next.js.
 
+## Choosing the storage
+
+Where everything is kept is a choice of the configuration, as in the PHP
+package's `config/shieldon.php`: one `database` for every table (the
+rules, logs, settings, edge state and the panel's accounts, two-factor
+policy and sessions), `counters` for the filters' counts and the rate
+limits, and `panel.sessions` for the panel's sign-ins. `Shieldon.create()`
+builds every store from it and gives them back with the Firewall and
+middleware pieces that need them; nothing is global, the app mounts what
+it gets. Building each store with its constructor, as the examples above
+do, stays the way for anything the configuration does not cover.
+
+A SQLite file, opened by the package with `node:sqlite`:
+
+```ts
+import { createServer } from 'node:http';
+import {
+  FrequencyFilter,
+  ImageCaptcha,
+  InspectionPipeline,
+  RuleListRule,
+  Shieldon,
+  shieldonHandler,
+  shieldonPanelHandler,
+} from 'shieldon';
+
+const shieldon = await Shieldon.create({
+  database: { driver: 'sqlite', path: '/var/lib/myapp/shieldon.sqlite' },
+  // At least 32 random characters, kept out of the code: openssl rand -base64 32
+  panel: { secretKey: process.env['SHIELDON_PANEL_SECRET_KEY'] ?? '' },
+});
+await shieldon.migrate(); // every table the stores need, the panel's included; idempotent
+
+const { rules, counters } = shieldon.stores;
+const pipeline = new InspectionPipeline([
+  new RuleListRule(rules, shieldon.clock),
+  new FrequencyFilter(counters, shieldon.clock, { perSecond: 5, perMinute: 60 }),
+]);
+
+// The firewall (temporary bans in `rules`), the CAPTCHA and its check,
+// and the challenge form's counters.
+const captcha = new ImageCaptcha(process.env['SHIELDON_CAPTCHA_SECRET'] ?? '', counters, shieldon.clock);
+const site = shieldonHandler(shieldon.middleware(pipeline, { captcha }), (req, res) => {
+  res.end('Hello');
+});
+
+createServer(shieldonPanelHandler(shieldon.panelOptions(), site)).listen(3000);
+```
+
+MySQL, MariaDB or PostgreSQL run on the app's own connection: the
+`SqlConnection` adapter of
+[Storage](https://terrylinooo.github.io/shieldon.js/guide/storage.html#sql-stores)
+over `mysql2` or `pg` (`driver: 'pgsql'` for PostgreSQL):
+
+```ts
+import { Shieldon } from 'shieldon';
+import { connection } from './shieldon-connection.js'; // the adapter, over the app's pool
+
+const shieldon = await Shieldon.create({
+  database: { driver: 'mysql', connection, prefix: 'shieldon_' },
+  panel: { secretKey: process.env['SHIELDON_PANEL_SECRET_KEY'] ?? '' },
+});
+```
+
+The counters and the panel's sessions can go to a cache every process
+shares, such as Redis, while the rules stay in the database (a cache may
+evict them). Any `Cache` works: a few lines over the client the app uses.
+
+```ts
+import { createClient } from 'redis';
+import { Shieldon, type Cache } from 'shieldon';
+import { connection } from './shieldon-connection.js';
+
+const redis = await createClient({ url: process.env['REDIS_URL'] }).connect();
+const cache: Cache = {
+  get: async (key) => {
+    const value = await redis.get(key);
+    return value === null ? undefined : JSON.parse(value);
+  },
+  set: async (key, value, ttl) => {
+    await redis.set(key, JSON.stringify(value), ttl === undefined ? {} : { EX: ttl });
+  },
+  delete: async (key) => {
+    await redis.del(key);
+  },
+};
+
+const shieldon = await Shieldon.create({
+  database: { driver: 'mysql', connection },
+  counters: { driver: 'cache', cache },
+  panel: { secretKey: process.env['SHIELDON_PANEL_SECRET_KEY'] ?? '', sessions: { driver: 'cache', cache } },
+});
+```
+
+`database.driver: 'memory'` keeps everything in this process, lost on a
+restart and not shared between processes: for tests and demos only.
+
+One server or several:
+
+- `sqlite` is one host: one file on its local disk, for the processes of
+  that host only (not on a network share).
+- `mysql` and `pgsql` are shared by every server that connects: the
+  rules, bans, logs, accounts and, by default, the counters and sessions.
+  Their counters (`SqlCounterStore`) count atomically, so racing requests
+  on several servers never lose a count.
+- `cache` counters and sessions are shared by every process on that
+  cache, but `CacheCounterStore` is not atomic: two requests at the same
+  instant may count once. On a shared MySQL or PostgreSQL database the
+  `database` counters are already shared and exact; a cache is for taking
+  the load off the database.
+- `memory` counters or sessions are per process even when the database
+  is shared: each process counts on its own, and a sign-in lasts only on
+  the process that made it.
+
+The cache keys start with `shieldon.`: two apps on one Redis need a
+database each (`SELECT`) or their own `CacheCounterStore` and
+`CacheSessionStore` with a `prefix`, built by hand. `migrate()` creates
+every table, the `counters` and `panel_sessions` tables included when
+those stores are on a cache (they stay empty). The honeypot's
+`requestedBans` is not built by `firewall()`: pass it in its options over
+`shieldon.stores.rules`.
+
+| Key                                                                                            | Values                               | Default                                                                |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------- |
+| `database.driver`                                                                              | `memory`, `sqlite`, `mysql`, `pgsql` | the connection's driver, or `sqlite` with a `path`; required otherwise |
+| `database.path`                                                                                | the SQLite file                      | required for `sqlite` (or a `connection`)                              |
+| `database.connection`                                                                          | the app's `SqlConnection`            | required for `mysql` and `pgsql`                                       |
+| `database.prefix`                                                                              | the table prefix                     | `shieldon_`                                                            |
+| `counters.driver`                                                                              | `database`, `cache`, `memory`        | `database` (`memory` with a memory database)                           |
+| `counters.cache`                                                                               | the app's `Cache`                    | required for `cache`                                                   |
+| `panel.secretKey`, `path`, `sessionMinutes`, `secureCookie`, `cookieName`, `appName`, `locale` | the panel's options                  | as `PanelOptions`; no panel without `secretKey`                        |
+| `panel.sessions.driver`                                                                        | `database`, `cache`, `memory`        | as `counters.driver`                                                   |
+| `panel.sessions.cache`                                                                         | the app's `Cache`                    | required for `cache`                                                   |
+
+The drivers that need no object of the app's can also come from the
+environment: `SHIELDON_DB_DRIVER`, `SHIELDON_DB_PATH`, `SHIELDON_DB_PREFIX`,
+`SHIELDON_COUNTERS_DRIVER`, `SHIELDON_PANEL_SESSIONS_DRIVER`,
+`SHIELDON_PANEL_PATH`, `SHIELDON_PANEL_SECRET_KEY` and
+`SHIELDON_PANEL_SESSION_MINUTES`. A key the configuration sets wins over
+its variable, and the variable over the default: the code says what it
+must, the deploy fills in the rest. Where the database is counts as one
+key: when the configuration names a driver, a path or a connection,
+`SHIELDON_DB_DRIVER` is not read, and `SHIELDON_DB_PATH` only gives the
+file of a `sqlite` driver the configuration names without one. An empty
+variable, or an empty `panel.secretKey`, counts as unset. A refused
+configuration names its key, and the variable when one is at fault
+(`database.connection is required for driver mysql: ...`); it never shows
+a value that may hold a secret. `console.log(shieldon)` shows no secret
+key: the checked configuration is private, and `shieldon.drivers` says
+which drivers were chosen.
+
+The command line reads the same configuration: a JSON file of the same
+keys (`--config shieldon.json`), or the variables alone. It reads only
+the database and `panel.sessions` (with the `SHIELDON_DB_*` and
+`SHIELDON_PANEL_SESSIONS_DRIVER` variables): the panel's secret key and
+the counters are the server's, so a shared `shieldon.json` works on a
+shell without them. Sessions on a cache the command is not given are left
+out; a new password still ends them, as each session keeps a fingerprint
+of the password it signed in with.
+
+```sh
+npx shieldon migrate --config shieldon.json              # creates every table; idempotent
+npx shieldon admin create ada --config shieldon.json     # the first Owner
+SHIELDON_DB_DRIVER=sqlite SHIELDON_DB_PATH=/var/lib/myapp/shieldon.sqlite npx shieldon admin list
+```
+
+A JSON file cannot hold a connection, so for MySQL and PostgreSQL the app
+runs the command from a script of its own, which gives it the connection:
+
+```js
+// scripts/shieldon.mjs: node scripts/shieldon.mjs migrate, node scripts/shieldon.mjs admin create ada
+import { shieldonCli } from 'shieldon';
+import { connection, pool } from '../shieldon-connection.js';
+
+process.exitCode = await shieldonCli(process.argv.slice(2), {
+  config: { database: { driver: 'mysql', connection } },
+});
+await pool.end();
+```
+
 ## Admin panel (preview)
 
 The package carries the admin panel of Shieldon 3.x: the same React
@@ -257,10 +437,12 @@ npx shieldon admin list --sqlite /var/lib/myapp/shieldon.sqlite
 ```
 
 The password is asked for twice without echo (`--password-stdin` reads it
-from standard input instead, for scripts). For MySQL, PostgreSQL or
-another store, point `--config` at a module whose default export is the
-panel's options, or a function that resolves to them: the command uses
-its `accounts` (and `sessions`, `hasher`). `npx shieldon admin --help`
+from standard input instead, for scripts). The command also reads the
+configuration of "Choosing the storage" (`--config shieldon.json`, the
+`SHIELDON_DB_*` variables, or the app's own script with `shieldonCli()`
+for MySQL and PostgreSQL), or a module whose default export is the
+panel's options, or a function that resolves to them: the command then
+uses its `accounts` (and `sessions`, `hasher`). `npx shieldon admin --help`
 lists every task and option. Passwords are PBKDF2-HMAC-SHA256 with
 600 000 iterations. A new password ends every session signed in with
 the old one, in whatever store the server keeps its sessions (its own

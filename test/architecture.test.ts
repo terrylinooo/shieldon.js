@@ -293,17 +293,23 @@ const HTTP_MODULES = new Set(['node:http', 'node:https', 'node:http2', 'http', '
 
 /** The layers over the core, and who may load each besides itself and the package entry. */
 const OUTER_LAYERS: Readonly<Record<string, readonly string[]>> = {
-  'middleware/': ['panel/'],
-  'panel/': ['cli/'],
+  'middleware/': ['panel/', 'config/'],
+  'panel/': ['config/', 'cli/'],
+  'config/': ['cli/'],
   'cli/': [],
 };
+
+/** The one module of src/cli/ the package entry re-exports: the command line as a function. */
+const CLI_ENTRY = 'cli/shieldon-cli.js';
 
 /**
  * Why `file` (relative to src/) may not import `specifier`, or null: only
  * the server layers (src/middleware/ and the admin panel, src/panel/)
  * load Node's HTTP modules; src/middleware/ is loaded only by itself, the
- * panel and the package entry (src/index.ts), src/panel/ only by itself,
- * the CLI and the entry, src/cli/ only by itself. So the core and the
+ * panel, the configuration layer (src/config/) and the package entry
+ * (src/index.ts), src/panel/ only by itself, src/config/, the CLI and the
+ * entry, src/config/ only by itself, the CLI and the entry, src/cli/ only
+ * by itself and, for shieldonCli() alone, the entry. So the core and the
  * actions stay free of any server (ArchTest: actions depend only on core).
  */
 function layerViolation(file: string, specifier: string): string | null {
@@ -316,7 +322,7 @@ function layerViolation(file: string, specifier: string): string | null {
   for (const [layer, users] of Object.entries(OUTER_LAYERS)) {
     const allowed =
       file.startsWith(layer) ||
-      (file === 'index.ts' && layer !== 'cli/') ||
+      (file === 'index.ts' && (layer !== 'cli/' || target === CLI_ENTRY)) ||
       users.some((user) => file.startsWith(user));
 
     if (target.startsWith(layer) && !allowed) {
@@ -651,6 +657,14 @@ describe('architecture', () => {
     expect(layerViolation('contracts/clock.ts', '../panel/account.js')).toBe('src/panel/ imported from outside it');
     expect(layerViolation('middleware/shield.ts', '../panel/panel.js')).toBe('src/panel/ imported from outside it');
     expect(layerViolation('index.ts', './cli/main.js')).toBe('src/cli/ imported from outside it');
+    expect(layerViolation('index.ts', './cli/shieldon-cli.js')).toBeNull();
+    expect(layerViolation('config/shieldon.ts', '../panel/panel.js')).toBeNull();
+    expect(layerViolation('config/shieldon.ts', '../middleware/shield.js')).toBeNull();
+    expect(layerViolation('cli/admin.ts', '../config/shieldon.js')).toBeNull();
+    expect(layerViolation('config/shieldon.ts', 'node:http')).toBe('HTTP module outside src/middleware/');
+    expect(layerViolation('config/shieldon.ts', '../cli/main.js')).toBe('src/cli/ imported from outside it');
+    expect(layerViolation('panel/panel.ts', '../config/shieldon.js')).toBe('src/config/ imported from outside it');
+    expect(layerViolation('firewall.ts', './config/shieldon.js')).toBe('src/config/ imported from outside it');
     expect(layerViolation('panel/panel.ts', '../cli/main.js')).toBe('src/cli/ imported from outside it');
   });
 

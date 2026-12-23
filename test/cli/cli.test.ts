@@ -392,11 +392,13 @@ describe('shieldon admin, with a config module', () => {
     await closeServers();
   });
 
-  it('refuses --prefix without --sqlite', async () => {
+  it("refuses --prefix with a module of the panel's options", async () => {
     const io = streams();
 
     expect(await main(['admin', 'list', '--config', config('export default {};\n'), '--prefix', 'x_'], io)).toBe(1);
-    expect(io.err()).toBe('--prefix goes with --sqlite: a --config module gives its stores with their own prefix.\n');
+    expect(io.err()).toBe(
+      "--prefix does not go with a --config module of the panel's options: it gives its stores with their own prefix.\n",
+    );
   });
 
   it('refuses a module without an account store', async () => {

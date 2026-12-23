@@ -305,6 +305,7 @@ export { ComponentAction, componentActionVerdict } from './enums/component-actio
 export { ComponentMatch } from './enums/component-match.js';
 export { ConditionField, conditionFieldOperators } from './enums/condition-field.js';
 export { ConditionOperator } from './enums/condition-operator.js';
+export { DatabaseDriver } from './enums/database-driver.js';
 export { Dialect, dialectOf, dialectQuote, dialectUpsert } from './enums/dialect.js';
 export { EdgeExclusion } from './enums/edge-exclusion.js';
 export { FindingSeverity } from './enums/finding-severity.js';
@@ -319,6 +320,7 @@ export { SettingType } from './enums/setting-type.js';
 export { StageCost, stageCostRank } from './enums/stage-cost.js';
 export { StageKind } from './enums/stage-kind.js';
 export { StageSource } from './enums/stage-source.js';
+export { StoreDriver } from './enums/store-driver.js';
 export { TrialOutcome } from './enums/trial-outcome.js';
 export {
   TrustedEdge,
@@ -336,6 +338,7 @@ export type { PanelAuditActor, PanelAuditEntry, PanelAuditTrail } from './panel/
 export type { TwoFactorPolicyStore } from './panel/two-factor-policy-store.js';
 export { Account, type AccountData } from './panel/account.js';
 export { AccountError, Accounts } from './panel/accounts.js';
+export { CacheSessionStore, type CacheSessionStoreOptions } from './panel/cache-session-store.js';
 export { shieldonPanelHandler, shieldonPanelMiddleware, type PanelHandlerOptions } from './panel/handlers.js';
 export { InMemoryAccountStore } from './panel/in-memory-account-store.js';
 export { InMemorySessionStore } from './panel/in-memory-session-store.js';
@@ -349,3 +352,24 @@ export type { LogoState, ShellBootstrap } from './panel/shell.js';
 export { SqlAccountStore } from './panel/sql-account-store.js';
 export { SqlSessionStore, type SqlSessionStoreOptions } from './panel/sql-session-store.js';
 export { SqlTwoFactorPolicyStore } from './panel/sql-two-factor-policy-store.js';
+
+// Configuration: every store from one config (README "Choosing the storage")
+export { InvalidConfigError } from './config/invalid-config.js';
+export {
+  Shieldon,
+  type ShieldonDrivers,
+  type ShieldonFirewallOptions,
+  type ShieldonMiddlewareParts,
+  type ShieldonMiddlewareSetup,
+  type ShieldonStores,
+} from './config/shieldon.js';
+export {
+  SHIELDON_ENV,
+  readShieldonConfigFile,
+  type DatabaseConfig,
+  type PanelConfig,
+  type ShieldonConfig,
+  type ShieldonEnv,
+  type StoreConfig,
+} from './config/shieldon-config.js';
+export { shieldonCli, type ShieldonCliOptions } from './cli/shieldon-cli.js';

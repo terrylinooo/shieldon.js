@@ -47,7 +47,8 @@ export class SqlSessionStore implements SessionStore {
     return row === undefined
       ? null
       : {
-          key: text(row['id']),
+          // The key asked for: PostgreSQL pads a CHAR(64) id shorter than 64 with spaces.
+          key,
           accountId: nullableInt(row['account_id']),
           data: text(row['data']),
           lastSeenAt: int(row['last_seen_at']),

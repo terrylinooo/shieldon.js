@@ -221,8 +221,51 @@ The first release: the port of Shieldon 3.x Core, with a middleware for
     a later operation; the README's panel example signs in as written; and the Login and Account screenshots
     match the contract's baselines (`scripts/panel-port-screenshots.sh`).
 
+- Choosing the storage from configuration, as the PHP package's
+  `config/shieldon.php`: `Shieldon.create(config)` checks a
+  `ShieldonConfig` (`database`: `memory`, `sqlite` with a `path`, or
+  `mysql` / `pgsql` on the app's `SqlConnection`, and a table `prefix`;
+  `counters` and `panel.sessions`: `database`, `cache` with the app's
+  `Cache`, or `memory`; the panel's options) and builds every store from
+  it: the rules, logs, settings, edge state, counters and the panel's
+  accounts, two-factor policy and sessions. It gives them back with
+  `firewall()`, `middleware()` (the Firewall with temporary bans, the
+  CAPTCHA and its check, the counters), `panelOptions()`, `migrate()`
+  (every table, idempotent) and `close()`; nothing is global, and the
+  constructors stay the way for anything else. The `SHIELDON_DB_DRIVER`,
+  `SHIELDON_DB_PATH`, `SHIELDON_DB_PREFIX`, `SHIELDON_COUNTERS_DRIVER`,
+  `SHIELDON_PANEL_SESSIONS_DRIVER`, `SHIELDON_PANEL_PATH`,
+  `SHIELDON_PANEL_SECRET_KEY` and `SHIELDON_PANEL_SESSION_MINUTES`
+  variables fill in what the configuration leaves out (the configuration
+  wins; when it says where the database is, `SHIELDON_DB_DRIVER` is not
+  read). A refused configuration throws `InvalidConfigError` naming its
+  key, and the variable when one is at fault; it never shows a value that
+  may hold a secret, nor the text of a JSON file that does not parse.
+  `shieldon.drivers` says what was chosen; the checked configuration,
+  with the panel's secret key, stays private. Also
+  `readShieldonConfigFile()` (a JSON file of the same keys),
+  `SHIELDON_ENV`, `DatabaseDriver`, `StoreDriver` and
+  `PanelSqlSchema.TABLES`.
+- `CacheSessionStore`: the panel's sessions in any `Cache` (a Redis
+  adapter, `FileCache`), with an index of each account's sessions.
+- `shieldon migrate` creates every table; `shieldon admin` and
+  `shieldon migrate` read a configuration: `--config <file.json>`, a
+  `--config` module that exports one, or the `SHIELDON_DB_*` variables
+  alone (`--sqlite` stays), and `--prefix` goes with each of them. They
+  read only the database and `panel.sessions`: the panel's secret key and
+  the counters are the server's, never needed by a command.
+  `shieldonCli(argv, { config })` runs the command line from the app's own
+  script with its MySQL or PostgreSQL connection (without `--sqlite`,
+  `--config` or `--prefix`).
+
 ### Changed
 
 - `VERSION` now lives on `Firewall` (`Firewall.VERSION`, as PHP's
   `Firewall::VERSION`); the root `VERSION` export stays as an alias, and
   the stage 0 placeholder module `src/version.ts` is gone.
+- `SqlSessionStore.read()` gives back the key it was asked for, not the
+  row's id: PostgreSQL pads a `CHAR(64)` id shorter than 64 characters
+  with spaces.
+- `shieldon admin --prefix` now also goes with a JSON configuration and the
+  `SHIELDON_DB_*` variables; only a module of the panel's options refuses
+  it.

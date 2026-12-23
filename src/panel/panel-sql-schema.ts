@@ -1,8 +1,10 @@
 import { Dialect, dialectQuote } from '../enums/dialect.js';
 import type { Database } from '../storage/sql/database.js';
 
-/** The tables of the panel's SQL stores. */
-export type PanelTable = 'panel_users' | 'panel_sessions' | 'panel_files';
+const TABLES = Object.freeze(['panel_users', 'panel_sessions', 'panel_files'] as const);
+
+/** The tables of the panel's SQL stores: one of PanelSqlSchema.TABLES. */
+export type PanelTable = (typeof TABLES)[number];
 
 /** An index: the suffix of its name, its columns, whether it is unique. */
 type Index = readonly [suffix: string, columns: readonly string[], unique: boolean];
@@ -28,6 +30,9 @@ export function panelTable(db: Database, table: PanelTable, suffix = ''): string
  * Times are Unix seconds in BIGINT columns.
  */
 export class PanelSqlSchema {
+  /** Every table of the panel's stores, unprefixed, in the order create() makes them. */
+  static readonly TABLES: readonly PanelTable[] = TABLES;
+
   constructor(private readonly db: Database) {}
 
   async create(): Promise<void> {
@@ -37,7 +42,7 @@ export class PanelSqlSchema {
   }
 
   async drop(): Promise<void> {
-    for (const table of ['panel_files', 'panel_sessions', 'panel_users'] as const) {
+    for (const table of [...TABLES].reverse()) {
       await this.db.run(`DROP TABLE IF EXISTS ${panelTable(this.db, table)}`);
     }
   }

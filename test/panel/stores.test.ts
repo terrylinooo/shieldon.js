@@ -11,7 +11,11 @@ import type { TwoFactorPolicyStore } from '../../src/panel/two-factor-policy-sto
 import { Dialect } from '../../src/enums/dialect.js';
 import { Role, roleGrant, rolePreset } from '../../src/enums/role.js';
 import { InvalidArgumentError } from '../../src/errors.js';
+import { FrozenClock } from '../../src/clock/frozen-clock.js';
+import { CacheSessionStore } from '../../src/panel/cache-session-store.js';
 import { InMemoryAccountStore } from '../../src/panel/in-memory-account-store.js';
+import { sha256Hex } from '../../src/support/crypto.js';
+import { ArrayCache } from '../fakes/array-cache.js';
 import { InMemorySessionStore } from '../../src/panel/in-memory-session-store.js';
 import { InMemoryTwoFactorPolicyStore } from '../../src/panel/in-memory-two-factor-policy-store.js';
 import { PanelSqlSchema } from '../../src/panel/panel-sql-schema.js';
@@ -347,6 +351,124 @@ describe('InMemorySessionStore', () => {
     for (const maxGuests of [0, 1.5, -1, Number.NaN]) {
       expect(() => new InMemorySessionStore({ maxGuests })).toThrow(InvalidArgumentError);
     }
+  });
+});
+
+describe('CacheSessionStore', () => {
+  const session = (key: string, accountId: number | null = null, lastSeenAt = NOW) => ({
+    key,
+    accountId,
+    data: JSON.stringify({ csrf: `token-${key}` }),
+    lastSeenAt,
+  });
+  const sessionKey = (key: string): string => `shieldon.ps.${sha256Hex(key).slice(0, 40)}`;
+  const indexKey = (id: number): string => `shieldon.pa.${sha256Hex(String(id)).slice(0, 40)}`;
+
+  it('reads a session back until it expires, as long as the cache keeps it', async () => {
+    const cache = new ArrayCache();
+    const store = new CacheSessionStore(cache);
+    await store.write(session('k1', 1), NOW + 1800);
+
+    expect(cache.ttls.get(sessionKey('k1'))).toBe(1800);
+    expect(await store.read('k1', NOW)).toEqual(session('k1', 1));
+    expect(await store.read('k1', NOW + 1799)).toEqual(session('k1', 1));
+    expect(await store.read('k1', NOW + 1800)).toBeNull();
+    expect(await store.read('k2', NOW)).toBeNull();
+
+    await store.write({ ...session('k1', 3, NOW + 60), data: '{"csrf":"new"}' }, NOW + 1860);
+    expect(await store.read('k1', NOW + 1830)).toEqual({ ...session('k1', 3, NOW + 60), data: '{"csrf":"new"}' });
+
+    // At least a second, whatever the times say.
+    await store.write(session('k3', null, NOW), NOW);
+    expect(cache.ttls.get(sessionKey('k3'))).toBe(1);
+  });
+
+  it('ends one session, or every session of an account but one, through its index', async () => {
+    const cache = new ArrayCache();
+    const store = new CacheSessionStore(cache, { clock: new FrozenClock(NOW) });
+
+    for (const [key, account] of [
+      ['a', 1],
+      ['b', 1],
+      ['c', 1],
+      ['d', 2],
+      ['e', null],
+    ] as const) {
+      await store.write(session(key, account), NOW + 1800);
+    }
+
+    expect(cache.values.get(indexKey(1))).toEqual({ a: NOW + 1800, b: NOW + 1800, c: NOW + 1800 });
+    await store.destroy('e');
+    await store.destroyForAccount(1, 'b');
+    expect(await Promise.all(['a', 'b', 'c', 'd', 'e'].map(async (key) => (await store.read(key, NOW)) !== null))).toEqual([
+      false,
+      true,
+      false,
+      true,
+      false,
+    ]);
+    expect(cache.values.get(indexKey(1))).toEqual({ b: NOW + 1800 });
+    expect(cache.ttls.get(indexKey(1))).toBe(1800);
+
+    await store.destroyForAccount(1);
+    expect(await store.read('b', NOW)).toBeNull();
+    expect(cache.values.has(indexKey(1))).toBe(false);
+    expect(await store.read('d', NOW)).not.toBeNull();
+    // An account without sessions.
+    await store.destroyForAccount(9);
+  });
+
+  it("drops expired sessions from the index, and spares a session that changed hands", async () => {
+    const cache = new ArrayCache();
+    const store = new CacheSessionStore(cache, { prefix: 'app.' });
+    await store.write(session('old', 1, NOW), NOW + 1800);
+    await store.write(session('newer', 1, NOW + 1900), NOW + 3700);
+
+    expect(cache.values.get(`app.pa.${sha256Hex('1').slice(0, 40)}`)).toEqual({ newer: NOW + 3700 });
+
+    // "shared" was account 1's, then account 2's: ending account 1's sessions leaves it.
+    await store.write(session('shared', 1, NOW + 1900), NOW + 3700);
+    await store.write(session('shared', 2, NOW + 1901), NOW + 3701);
+    await store.destroyForAccount(1);
+    expect(await store.read('shared', NOW + 1902)).toEqual(session('shared', 2, NOW + 1901));
+    expect(await store.read('newer', NOW + 1902)).toBeNull();
+  });
+
+  it("reads another program's values, or damaged ones, as no session and no index", async () => {
+    const cache = new ArrayCache();
+    const store = new CacheSessionStore(cache);
+
+    for (const value of [
+      'text',
+      [1, 2],
+      null,
+      { key: 'k', accountId: 'x', data: '{}', lastSeenAt: NOW, expiresAt: NOW + 10 },
+      { key: 'k', accountId: null, data: 1, lastSeenAt: NOW, expiresAt: NOW + 10 },
+      { key: 'k', accountId: null, data: '{}', lastSeenAt: 'now', expiresAt: NOW + 10 },
+      { key: 'k', accountId: null, data: '{}', lastSeenAt: NOW, expiresAt: null },
+      { key: 1, accountId: null, data: '{}', lastSeenAt: NOW, expiresAt: NOW + 10 },
+      // Another session's entry under this key.
+      { key: 'other', accountId: null, data: '{}', lastSeenAt: NOW, expiresAt: NOW + 10 },
+    ]) {
+      cache.values.set(sessionKey('k'), value);
+      expect(await store.read('k', NOW), JSON.stringify(value)).toBeNull();
+    }
+
+    cache.values.set(indexKey(1), { a: 'soon', b: NOW + 10 });
+    await store.write(session('c', 1), NOW + 1800);
+    expect(cache.values.get(indexKey(1))).toEqual({ b: NOW + 10, c: NOW + 1800 });
+
+    cache.values.set(indexKey(2), ['a']);
+    await store.destroyForAccount(2);
+    expect(cache.values.has(indexKey(2))).toBe(false);
+  });
+
+  it('refuses a prefix that is not up to 16 of [A-Za-z0-9_.]', () => {
+    expect(() => new CacheSessionStore(new ArrayCache(), { prefix: 'a:b' })).toThrow(InvalidArgumentError);
+    expect(() => new CacheSessionStore(new ArrayCache(), { prefix: 'x'.repeat(17) })).toThrow(
+      'The cache key prefix must be up to 16 of [A-Za-z0-9_.]',
+    );
+    expect(new CacheSessionStore(new ArrayCache(), { prefix: '' })).toBeInstanceOf(CacheSessionStore);
   });
 });
 
