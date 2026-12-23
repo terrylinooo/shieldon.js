@@ -59,6 +59,21 @@ function stateOf(accountId: number | null, data: Record<string, unknown>, csrf: 
 /** The key of the session's data that holds the fingerprint of its sign-in's password hash. */
 const FINGERPRINT = 'fingerprint';
 
+/** The key of the session's data that holds when the password or a code was last given (sudo mode). */
+const CONFIRMED = 'confirmed';
+
+/** The key of the session's data that holds a sign-in waiting for its second factor. */
+const CHALLENGE = 'challenge';
+
+/** A sign-in whose password was right, waiting for its code. */
+export interface Challenge {
+  accountId: number;
+  /** The fingerprint of the account's password hash when the password was given. */
+  fingerprint: string;
+  /** Unix seconds when the password was given. */
+  at: number;
+}
+
 /**
  * One request's session: who is signed in, the CSRF token and the rest
  * of its state. Sessions reads it at the start of the request and writes
@@ -87,14 +102,17 @@ export class PanelSession {
   }
 
   /**
-   * Sign `accountId` in on a new id, keeping the fingerprint of its
+   * Sign `accountId` in on a new id and with a new CSRF token (as
+   * Laravel's `Session::regenerate()`), keeping the fingerprint of its
    * password hash (Accounts.fingerprint()): the session ends once the
-   * password changes.
+   * password changes. Signing in counts as giving the password (sudo
+   * mode, from `now`), and ends a sign-in that waited for its code.
    */
-  signIn(accountId: number, fingerprint: string): void {
+  signIn(accountId: number, fingerprint: string, now: number): void {
     this.regenerate();
+    this.regenerateCsrf();
     this.accountId = accountId;
-    this.data = { ...this.data, [FINGERPRINT]: fingerprint };
+    this.data = { ...this.without(CHALLENGE), [FINGERPRINT]: fingerprint, [CONFIRMED]: now };
   }
 
   /** Whether `fingerprint` is the one of the session's sign-in, compared in constant time. */
@@ -107,7 +125,53 @@ export class PanelSession {
   /** Sign the account out of this session: it is a guest's again. */
   signOut(): void {
     this.accountId = null;
-    this.data = Object.fromEntries(Object.entries(this.data).filter(([key]) => key !== FINGERPRINT));
+    this.data = this.without(FINGERPRINT, CONFIRMED);
+  }
+
+  /** Sign out (PHP `PanelAuth::logout()`): a guest's session on a new id, with a new CSRF token. */
+  logout(): void {
+    this.signOut();
+    this.forgetChallenge();
+    this.regenerate();
+    this.regenerateCsrf();
+  }
+
+  /**
+   * The password or a code was given again at `now` (sudo mode). The id
+   * stays, as in PHP: who is signed in does not change, and a request
+   * still on its way with the cookie is not turned into a guest's.
+   */
+  confirm(now: number): void {
+    this.data = { ...this.data, [CONFIRMED]: now };
+  }
+
+  /** When the password or a code was last given; null when never. */
+  confirmedAt(): number | null {
+    const confirmed = this.data[CONFIRMED];
+
+    return Number.isSafeInteger(confirmed) ? (confirmed as number) : null;
+  }
+
+  /** The password of `accountId` was right at `now`: a code comes next. On a new id, with a new CSRF token. */
+  challenge(accountId: number, fingerprint: string, now: number): void {
+    this.regenerate();
+    this.regenerateCsrf();
+    this.data = { ...this.data, [CHALLENGE]: { accountId, fingerprint, at: now } satisfies Challenge };
+  }
+
+  /** The sign-in waiting for its code, if any. */
+  challenged(): Challenge | null {
+    const value = this.data[CHALLENGE];
+    const challenge = (typeof value === 'object' && value !== null ? value : {}) as Partial<Record<keyof Challenge, unknown>>;
+    const { accountId, fingerprint, at } = challenge;
+
+    return Number.isSafeInteger(accountId) && typeof fingerprint === 'string' && Number.isSafeInteger(at)
+      ? { accountId: accountId as number, fingerprint, at: at as number }
+      : null;
+  }
+
+  forgetChallenge(): void {
+    this.data = this.without(CHALLENGE);
   }
 
   /** The session's account, data and CSRF token, to tell whether they changed. */
@@ -121,7 +185,7 @@ export class PanelSession {
   }
 
   /**
-   * Give the session a new id (signing in, sudo mode): an id an attacker
+   * Give the session a new id (signing in, signing out): an id an attacker
    * planted or saw before is worth nothing afterwards.
    */
   regenerate(): void {
@@ -130,9 +194,13 @@ export class PanelSession {
     this.sendCookie = true;
   }
 
-  /** A new CSRF token (signing out). */
+  /** A new CSRF token (signing in, signing out): a token an attacker planted or saw before is worth nothing afterwards. */
   regenerateCsrf(): void {
     this.csrfToken = random(CSRF_BYTES);
+  }
+
+  private without(...keys: string[]): Record<string, unknown> {
+    return Object.fromEntries(Object.entries(this.data).filter(([key]) => !keys.includes(key)));
   }
 }
 
@@ -217,6 +285,13 @@ export class Sessions {
 
       res.appendHeader('Set-Cookie', `${this.options.cookieName}=${session.id}; ${attributes.join('; ')}`);
       session.sendCookie = false;
+    }
+  }
+
+  /** End every other session of the session's account (a new password): the store's, whichever process wrote them. */
+  async endOthers(session: PanelSession): Promise<void> {
+    if (session.accountId !== null) {
+      await this.options.store.destroyForAccount(session.accountId, sha256Hex(session.id));
     }
   }
 

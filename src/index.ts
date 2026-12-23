@@ -297,6 +297,7 @@ export { AccessResource, accessResourceActions, accessResourcePermission } from 
 export { AlertKind, alertKindFromEvent } from './enums/alert-kind.js';
 export { Action } from './enums/action.js';
 export { AwsWafScope } from './enums/aws-waf-scope.js';
+export { AuditEvent } from './enums/audit-event.js';
 export { AzureMatchVariable } from './enums/azure-match-variable.js';
 export { AzureWafPolicyType } from './enums/azure-waf-policy-type.js';
 export { ChallengeOutcome } from './enums/challenge-outcome.js';
@@ -331,11 +332,14 @@ export {
 export type { AccountStore, NewAccount, StoredTwoFactor } from './panel/account-store.js';
 export type { LogoStore } from './panel/logo-store.js';
 export type { SessionStore, StoredSession } from './panel/session-store.js';
+export type { PanelAuditActor, PanelAuditEntry, PanelAuditTrail } from './panel/panel-audit.js';
+export type { TwoFactorPolicyStore } from './panel/two-factor-policy-store.js';
 export { Account, type AccountData } from './panel/account.js';
 export { AccountError, Accounts } from './panel/accounts.js';
 export { shieldonPanelHandler, shieldonPanelMiddleware, type PanelHandlerOptions } from './panel/handlers.js';
 export { InMemoryAccountStore } from './panel/in-memory-account-store.js';
 export { InMemorySessionStore } from './panel/in-memory-session-store.js';
+export { InMemoryTwoFactorPolicyStore } from './panel/in-memory-two-factor-policy-store.js';
 export { KeyedSecretBox } from './panel/keyed-secret-box.js';
 export { Panel, type PanelOptions } from './panel/panel.js';
 export { PanelAssets, type PanelAsset } from './panel/panel-assets.js';
@@ -344,3 +348,4 @@ export { PasswordHasher, type PasswordHasherOptions } from './panel/password-has
 export type { LogoState, ShellBootstrap } from './panel/shell.js';
 export { SqlAccountStore } from './panel/sql-account-store.js';
 export { SqlSessionStore, type SqlSessionStoreOptions } from './panel/sql-session-store.js';
+export { SqlTwoFactorPolicyStore } from './panel/sql-two-factor-policy-store.js';

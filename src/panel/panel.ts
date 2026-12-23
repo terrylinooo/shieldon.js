@@ -4,21 +4,33 @@ import { Logo } from '../branding/logo.js';
 import { SystemClock } from '../clock/system-clock.js';
 import type { AccountStore } from './account-store.js';
 import type { Clock } from '../contracts/clock.js';
+import type { CounterStore } from '../contracts/counter-store.js';
 import type { LogoStore } from './logo-store.js';
 import type { SessionStore } from './session-store.js';
 import { InvalidArgumentError } from '../errors.js';
 import { VisitorFactory } from '../http/visitor-factory.js';
 import { describeRequest, requestPath, requestUrl } from '../middleware/request.js';
-import { asciiLower } from '../support/php.js';
-import type { Account } from './account.js';
+import { InMemoryCounterStore } from '../storage/in-memory-counter-store.js';
+import { AccountApi } from './account-api.js';
 import { Accounts } from './accounts.js';
+import { AuthApi } from './auth-api.js';
+import { Audit, type PanelHandler } from './context.js';
 import { InMemorySessionStore } from './in-memory-session-store.js';
+import { InMemoryTwoFactorPolicyStore } from './in-memory-two-factor-policy-store.js';
 import { KeyedSecretBox } from './keyed-secret-box.js';
+import type { PanelAuditTrail } from './panel-audit.js';
 import { PanelAssets } from './panel-assets.js';
+import { type PanelActor, PanelAuth } from './panel-auth.js';
 import { PasswordHasher } from './password-hasher.js';
+import { error, expectsJson, json, type Reply } from './replies.js';
 import { type PanelSession, Sessions } from './sessions.js';
 import { type LogoState, shellHtml } from './shell.js';
-import { allowHeader, dispatch, type Operation, type OperationMethod } from './operations.js';
+import { allowHeader, dispatch, operation, type Operation, type OperationMethod, type PathParams } from './operations.js';
+import { LoginThrottle, RouteThrottle, WindowCounter } from './throttle.js';
+import { TwoFactor } from './two-factor.js';
+import type { TwoFactorPolicyStore } from './two-factor-policy-store.js';
+
+export { acceptableTypes, expectsJson } from './replies.js';
 
 /** How the admin panel works (README "Admin panel (preview)"). */
 export interface PanelOptions {
@@ -61,27 +73,29 @@ export interface PanelOptions {
   appName?: string;
   /** The page's Content-Security-Policy nonce, if the site sends one. */
   nonce?: (req: IncomingMessage) => string | null | undefined;
+  /**
+   * The roles that must use two-factor authentication: none by default
+   * (InMemoryTwoFactorPolicyStore). Give a SqlTwoFactorPolicyStore to keep
+   * it beside the accounts.
+   */
+  twoFactorPolicy?: TwoFactorPolicyStore;
+  /**
+   * The counters of the sign-in throttle and the routes' rate limits: this
+   * process's memory by default. Give a shared store (SqlCounterStore, a
+   * CacheCounterStore) when the app runs as several processes.
+   */
+  counters?: CounterStore;
+  /**
+   * Where the panel's audit entries go: nowhere by default (the audit log comes in a later stage).
+   *
+   * @experimental Until the panel's audit log ships: it may change in a minor release.
+   */
+  audit?: PanelAuditTrail;
 }
-
-/** An answer, written once the session is saved. */
-interface Reply {
-  status: number;
-  headers: Readonly<Record<string, string>>;
-  body: string | Uint8Array;
-}
-
-/** What an operation's handler is given: the request, its session and who is signed in (null for a guest). */
-interface PanelContext {
-  req: IncomingMessage;
-  session: PanelSession;
-  actor: Account | null;
-}
-
-type PanelHandler = (context: PanelContext) => Promise<Reply>;
 
 /** The SPA's pages besides the dashboard (`getShellPage`'s pattern). */
 const PAGE =
-  /^(rules|logs|components|components\/about|edge|edge\/[a-z]+|edge\/blocklist\/[a-z]+|edge\/ranges\/[a-z]+|settings|system|users|api-keys|api-docs|api-docs\/mcp|approvals|audit|account)$/;
+  'rules|logs|components|components/about|edge|edge/[a-z]+|edge/blocklist/[a-z]+|edge/ranges/[a-z]+|settings|system|users|api-keys|api-docs|api-docs/mcp|approvals|audit|account';
 
 const PATH = /^(?:\/[A-Za-z0-9._~-]+)+$/;
 
@@ -92,67 +106,46 @@ const FRAME_ANCESTORS = "frame-ancestors 'none'";
 /** The logo's own policy, so an SVG opened directly runs nothing. */
 const LOGO_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 
-const STATUS_TEXT: Readonly<Record<number, string>> = {
-  404: 'Not Found',
-  405: 'Method Not Allowed',
-};
+/** The largest request body read: far more than any operation's JSON. */
+const MAX_BODY = 1024 * 1024;
 
-function json(status: number, body: unknown, headers: Readonly<Record<string, string>> = {}): Reply {
-  return { status, headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) };
+/** One header of a request, the first if it came twice. */
+function header(req: IncomingMessage, name: string): string | undefined {
+  const value = req.headers[name];
+
+  return Array.isArray(value) ? value[0] : value;
 }
 
 /**
- * The types of an Accept header, the most wanted first, as Symfony's
- * `Request::getAcceptableContentTypes()` lists them: sorted by `q` (1 by
- * default), the order of the header among equals; a type given twice
- * counts where it was given last.
+ * The JSON object of a request's body, as Laravel's `$request->all()`
+ * reads it: empty without a body, for another type than JSON, or for
+ * JSON that is not an object. Null when the body is larger than MAX_BODY.
  */
-export function acceptableTypes(accept: string): string[] {
-  const types = new Map<string, { q: number; index: number }>();
+async function readInput(req: IncomingMessage): Promise<Record<string, unknown> | null> {
+  if (req.method === 'GET' || req.method === 'HEAD' || !/[/+]json\b/i.test(header(req, 'content-type') ?? '')) {
+    return {};
+  }
 
-  for (const [index, item] of accept.split(',').entries()) {
-    const [value = '', ...parameters] = item.split(';').map((part) => part.trim());
-    const q = parameters.find((parameter) => /^q\s*=/i.test(parameter))?.replace(/^q\s*=\s*/i, '');
+  const chunks: Buffer[] = [];
+  let size = 0;
 
-    if (value !== '') {
-      types.delete(value);
-      types.set(value, { q: q === undefined ? 1 : Number.parseFloat(q) || 0, index });
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length;
+
+    if (size > MAX_BODY) {
+      return null;
     }
+
+    chunks.push(chunk);
   }
 
-  return [...types.entries()].sort(([, a], [, b]) => b.q - a.q || a.index - b.index).map(([type]) => type);
-}
+  try {
+    const value: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
 
-/**
- * Whether the client expects JSON rather than a page, as Laravel's
- * `expectsJson()` decides: an XMLHttpRequest (not a PJAX one) whose most
- * wanted type is anything, or a most wanted type of JSON.
- */
-export function expectsJson(req: IncomingMessage): boolean {
-  const first = acceptableTypes(req.headers.accept ?? '')[0];
-  // Symfony compares X-Requested-With exactly; Laravel's pjax() is PHP's
-  // `== true`: any value but none, "" and "0".
-  const ajax = req.headers['x-requested-with'] === 'XMLHttpRequest';
-  const pjax = req.headers['x-pjax'];
-  const anything = first === undefined || first === '*/*' || first === '*';
-  const json = first !== undefined && (asciiLower(first).includes('/json') || asciiLower(first).includes('+json'));
-
-  return (ajax && (pjax === undefined || pjax === '' || pjax === '0') && anything) || json;
-}
-
-/** An error answer: JSON for a client that expects it, a bare page otherwise. */
-function error(req: IncomingMessage, status: number, headers: Readonly<Record<string, string>> = {}): Reply {
-  if (expectsJson(req)) {
-    return json(status, { message: '' }, headers);
+    return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  } catch {
+    return {};
   }
-
-  const text = STATUS_TEXT[status] ?? 'Error';
-
-  return {
-    status,
-    headers: { 'Content-Type': 'text/html; charset=utf-8', ...headers },
-    body: `<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><title>${text}</title></head>\n<body><p>${String(status)} ${text}</p></body>\n</html>\n`,
-  };
 }
 
 /**
@@ -179,6 +172,10 @@ export class Panel {
 
   private readonly sessions: Sessions;
 
+  private readonly auth: PanelAuth;
+
+  private readonly routeThrottle: RouteThrottle;
+
   private readonly logos: LogoStore | null;
 
   private readonly visitors: VisitorFactory;
@@ -191,44 +188,14 @@ export class Panel {
 
   /**
    * The contract's operations the panel serves, in the order they are
-   * tried: getShellPage, the catch-all, last.
+   * tried: getShellPage, the catch-all, last. Each has the contract's
+   * method, path, `x-shieldon-auth`, `x-shieldon-permission`,
+   * `x-shieldon-sudo` and `x-shieldon-throttle` (a test holds them to
+   * openapi.json); Panel.handle() checks them before the handler runs.
    *
    * @internal
    */
-  readonly operations: readonly Operation<PanelHandler>[] = [
-    {
-      operationId: 'getLoginPage',
-      method: 'GET',
-      path: '/login',
-      auth: 'guest',
-      matches: (page) => page === 'login',
-      handler: ({ req, session }) => this.shell(req, session, null),
-    },
-    {
-      operationId: 'getLogo',
-      method: 'GET',
-      path: '/logo',
-      auth: 'signed_in',
-      matches: (page) => page === 'logo',
-      handler: ({ req }) => this.logo(req),
-    },
-    {
-      operationId: 'getShellHome',
-      method: 'GET',
-      path: '/',
-      auth: 'signed_in',
-      matches: (page) => page === '',
-      handler: ({ req, session, actor }) => this.shell(req, session, actor),
-    },
-    {
-      operationId: 'getShellPage',
-      method: 'GET',
-      path: '/{page}',
-      auth: 'signed_in',
-      matches: (page) => PAGE.test(page),
-      handler: ({ req, session, actor }) => this.shell(req, session, actor),
-    },
-  ];
+  readonly operations: readonly Operation<PanelHandler>[];
 
   /**
    * @throws {InvalidArgumentError} when an option is malformed: the secret
@@ -275,6 +242,27 @@ export class Panel {
       lifetimeMinutes: minutes,
       secureCookie: options.secureCookie ?? null,
     });
+    this.auth = new PanelAuth(this.accounts, options.twoFactorPolicy ?? new InMemoryTwoFactorPolicyStore(), clock);
+
+    const counter = new WindowCounter(options.counters ?? new InMemoryCounterStore(clock), clock);
+    const throttle = new LoginThrottle(counter);
+    const twoFactor = new TwoFactor(options.accounts, this.secrets, clock, this.appName);
+    const audit = new Audit(options.audit ?? null, clock);
+    const authApi = new AuthApi(this.auth, twoFactor, throttle, audit, minutes);
+    const accountApi = new AccountApi(this.auth, this.sessions, twoFactor, throttle, audit);
+    this.routeThrottle = new RouteThrottle(counter);
+
+    const shell: PanelHandler = ({ req, session, actor }) => this.shell(req, session, actor);
+    this.operations = [
+      ...authApi.operations(),
+      ...accountApi.operations(),
+      operation({ operationId: 'getLoginPage', method: 'GET', path: '/login', auth: 'guest' }, ({ req, session }) =>
+        this.shell(req, session, null),
+      ),
+      operation({ operationId: 'getLogo', method: 'GET', path: '/logo', auth: 'signed_in' }, ({ req }) => this.logo(req)),
+      operation({ operationId: 'getShellHome', method: 'GET', path: '/', auth: 'signed_in' }, shell),
+      operation({ operationId: 'getShellPage', method: 'GET', path: '/{page}', auth: 'signed_in', where: { page: PAGE } }, shell),
+    ];
   }
 
   /** The client's address, as the panel records it: the visitor factory's, trusted proxies included. */
@@ -289,8 +277,13 @@ export class Panel {
    * The built files come first (they are not an operation of the
    * contract, and need no session); every other request goes to the
    * operation of `operations` its method and path name, through one
-   * order: the session, who is signed in, the operation's
-   * `x-shieldon-auth`, its handler, the session saved.
+   * order, as the PHP panel's middleware runs: the session; the CSRF
+   * token (419) of any method but GET and HEAD; who is signed in, and the
+   * operation's `x-shieldon-auth` (401 or a redirect to the login page;
+   * 403 `two_factor_setup` for a JSON request of an account that must set
+   * up two-factor authentication, on a `signed_in` operation); its
+   * permissions (403 `forbidden`); sudo mode (423); its rate limit (429);
+   * the body; the handler; the session saved.
    */
   async handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const path = requestPath(req);
@@ -327,18 +320,8 @@ export class Panel {
       return true;
     }
 
-    const operation = route.found;
     const session = await this.sessions.start(req);
-    const actor = await this.actor(session);
-    let reply: Reply;
-
-    if (operation.auth !== 'guest' && actor === null) {
-      reply = expectsJson(req)
-        ? json(401, { message: 'Unauthenticated.', reason: 'unauthenticated' })
-        : { status: 302, headers: { Location: `${this.path}/login` }, body: '' };
-    } else {
-      reply = await operation.handler({ req, session, actor });
-    }
+    const reply = await this.run(route.found, route.params, req, session);
 
     await this.sessions.save(session, req, res);
     this.send(req, res, reply);
@@ -346,27 +329,87 @@ export class Panel {
     return true;
   }
 
-  /**
-   * The signed-in account, or null for a guest: a session whose account
-   * is gone, or whose password changed since it signed in (the
-   * fingerprint it keeps no longer matches, whichever process or command
-   * changed it), is a guest's from then on.
-   */
-  private async actor(session: PanelSession): Promise<Account | null> {
-    const account = session.accountId === null ? null : await this.accounts.find(session.accountId);
-
-    if (account === null || !session.matchesFingerprint(await this.accounts.fingerprint(account))) {
-      if (session.accountId !== null) {
-        session.signOut();
-      }
-
-      return null;
+  /** The checks of `operation`, in order, then its handler. */
+  private async run(
+    operation: Operation<PanelHandler>,
+    params: PathParams,
+    req: IncomingMessage,
+    session: PanelSession,
+  ): Promise<Reply> {
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !session.checkCsrf(header(req, 'x-csrf-token'))) {
+      return error(req, 419, {}, 'CSRF token mismatch.');
     }
 
-    return account;
+    const actor = await this.auth.actor(session);
+
+    if (operation.auth !== 'guest') {
+      const refused = this.refusal(operation, req, session, actor);
+
+      if (refused !== null) {
+        return refused;
+      }
+    }
+
+    let ip: string | undefined;
+    // Read once, when an operation needs it (a request may come without a socket address).
+    const clientIp = (): string => (ip ??= this.clientIp(req));
+    const limited = operation.throttle === null ? null : await this.routeThrottle.count(operation.throttle, clientIp());
+
+    if (limited?.refused === true) {
+      return json(429, { message: 'Too Many Attempts.' }, limited.headers);
+    }
+
+    const input = await readInput(req);
+
+    if (input === null) {
+      return error(req, 413, {}, 'The request body is too large.');
+    }
+
+    const reply = await operation.handler({
+      req,
+      session,
+      actor,
+      input,
+      params,
+      get ip() {
+        return clientIp();
+      },
+    });
+
+    return limited === null ? reply : { ...reply, headers: { ...reply.headers, ...limited.headers } };
   }
 
-  private async shell(req: IncomingMessage, session: PanelSession, actor: Account | null): Promise<Reply> {
+  /** Why someone may not call an operation that is not open to guests; null when they may. */
+  private refusal(
+    operation: Operation<PanelHandler>,
+    req: IncomingMessage,
+    session: PanelSession,
+    actor: PanelActor | null,
+  ): Reply | null {
+    if (actor === null) {
+      return expectsJson(req)
+        ? json(401, { message: 'Unauthenticated.', reason: 'unauthenticated' })
+        : { status: 302, headers: { Location: `${this.path}/login` }, body: '' };
+    }
+
+    if (actor.mustSetUpTwoFactor && operation.auth === 'signed_in' && expectsJson(req)) {
+      return json(403, { message: 'Set up two-factor authentication first.', reason: 'two_factor_setup' });
+    }
+
+    const missing = operation.permissions.find((permission) => !actor.permissions.has(permission));
+
+    if (missing !== undefined) {
+      return json(403, { message: 'You do not have permission to do this.', reason: 'forbidden', permission: missing });
+    }
+
+    if (operation.sudo && !this.auth.confirmed(session)) {
+      return json(423, { message: 'Confirm your password to continue.', reason: 'confirm' });
+    }
+
+    return null;
+  }
+
+  private async shell(req: IncomingMessage, session: PanelSession, actor: PanelActor | null): Promise<Reply> {
     const logo: LogoState =
       actor === null ? { url: null, custom: false, max_bytes: Logo.MAX_BYTES } : await this.logoState();
 

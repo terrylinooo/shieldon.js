@@ -373,7 +373,7 @@ describe('shieldon admin, with a config module', () => {
       secureCookie: false,
     });
     const session = await sessions.start({ headers: {}, socket: {} } as never);
-    session.signIn(ada?.id ?? 0, await panel.accounts.fingerprint(ada ?? (null as never)));
+    session.signIn(ada?.id ?? 0, await panel.accounts.fingerprint(ada ?? (null as never)), 0);
     await sessions.save(session, { headers: {}, socket: {} } as never, { appendHeader: () => undefined } as never);
     const cookie = `shieldon_panel_session=${session.id}`;
     const page = (): Promise<number> =>

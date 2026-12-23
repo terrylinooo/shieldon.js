@@ -166,6 +166,11 @@ export class Accounts {
     return account;
   }
 
+  /** Record a sign-in: now, from `ip`. */
+  async recordLogin(account: Account, ip: string | null): Promise<void> {
+    await this.store.recordLogin(account.id, this.now(), ip);
+  }
+
   /**
    * A fingerprint of the account's password hash (PHP
    * `Accounts::fingerprint()`): a session keeps the one of its sign-in and

@@ -199,8 +199,10 @@ The package carries the admin panel of Shieldon 3.x: the same React
 frontend as the PHP package, built and shipped in the package (no Node
 tooling to run for it), served by this package under a path of your site,
 `/shieldon` by default. This preview serves the login page, the panel's
-pages and its built files; signing in and the screens' API come in the
-next releases.
+pages and its built files, signing in (a password, then a code from an
+authenticator app or a recovery code) and the Account page (password,
+two-factor authentication, recovery codes); the other screens' API comes
+in the next releases.
 
 ```ts
 import { createServer } from 'node:http';
@@ -209,18 +211,27 @@ import {
   NodeSqliteConnection,
   PanelSqlSchema,
   SqlAccountStore,
+  SqlCounterStore,
+  SqlSchema,
   SqlSessionStore,
+  SqlTwoFactorPolicyStore,
   shieldonPanelHandler,
 } from 'shieldon';
 
 const db = new Database(await NodeSqliteConnection.open('/var/lib/myapp/shieldon.sqlite'));
-await new PanelSqlSchema(db).create(); // the panel's tables, beside the firewall's; idempotent
+await new SqlSchema(db).create(); // the firewall's tables, `counters` included; idempotent
+await new PanelSqlSchema(db).create(); // the panel's tables beside them; idempotent
 
 const panel = {
   // At least 32 random characters, kept out of the code: openssl rand -base64 32
   secretKey: process.env['SHIELDON_PANEL_SECRET'] ?? '',
   accounts: new SqlAccountStore(db),
   sessions: new SqlSessionStore(db),
+  // The roles that must use two-factor authentication (none by default):
+  twoFactorPolicy: new SqlTwoFactorPolicyStore(db),
+  // The sign-in throttle's counters, shared by every process of the app
+  // (the firewall's `counters` table); this process's memory by default.
+  counters: new SqlCounterStore(db),
   // Behind a proxy that ends TLS: secureCookie: true.
 };
 
@@ -254,8 +265,20 @@ lists every task and option. Passwords are PBKDF2-HMAC-SHA256 with
 600 000 iterations. A new password ends every session signed in with
 the old one, in whatever store the server keeps its sessions (its own
 memory included): each session keeps a fingerprint of the password hash
-it signed in with, and the panel checks it on every request. [PANEL.md](PANEL.md) says how the frontend is copied
-from the PHP repository and built.
+it signed in with, and the panel checks it on every request.
+
+Signing in follows the panel's contract: wrong passwords are throttled
+per username and address (5 a minute) and per address (20), wrong codes
+per account (5 a minute from one address, 15 in 15 minutes from all);
+a new password needs the current one in the same request; turning
+two-factor authentication on or off and new recovery codes need the
+password (or a code) given within the last 15 minutes. The panel's audit
+log comes in a later release; until then give an `audit` option (a
+`PanelAuditTrail`) to keep its sign-in and account events. The `audit`
+option and its types are experimental: they may change before that
+release.
+[PANEL.md](PANEL.md) says how the frontend is copied from the PHP
+repository and built, and where this server differs from the PHP one.
 
 ## Documentation
 

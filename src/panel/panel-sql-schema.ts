@@ -2,7 +2,7 @@ import { Dialect, dialectQuote } from '../enums/dialect.js';
 import type { Database } from '../storage/sql/database.js';
 
 /** The tables of the panel's SQL stores. */
-export type PanelTable = 'panel_users' | 'panel_sessions';
+export type PanelTable = 'panel_users' | 'panel_sessions' | 'panel_files';
 
 /** An index: the suffix of its name, its columns, whether it is unique. */
 type Index = readonly [suffix: string, columns: readonly string[], unique: boolean];
@@ -19,9 +19,10 @@ export function panelTable(db: Database, table: PanelTable, suffix = ''): string
 /**
  * Creates and drops the tables of the panel's SQL stores, beside the
  * firewall's (SqlSchema) and with the same table prefix:
- * `panel_users` (SqlAccountStore) and `panel_sessions`
- * (SqlSessionStore). They are this package's own: the PHP package keeps
- * its accounts in `users`, which this one never reads.
+ * `panel_users` (SqlAccountStore), `panel_sessions` (SqlSessionStore)
+ * and `panel_files` (SqlTwoFactorPolicyStore: small named documents, as
+ * the PHP package's `shieldon_files`). They are this package's own: the
+ * PHP package keeps its accounts in `users`, which this one never reads.
  *
  * Every statement is idempotent, so create() can run on each deploy.
  * Times are Unix seconds in BIGINT columns.
@@ -36,7 +37,7 @@ export class PanelSqlSchema {
   }
 
   async drop(): Promise<void> {
-    for (const table of ['panel_sessions', 'panel_users'] as const) {
+    for (const table of ['panel_files', 'panel_sessions', 'panel_users'] as const) {
       await this.db.run(`DROP TABLE IF EXISTS ${panelTable(this.db, table)}`);
     }
   }
@@ -89,6 +90,16 @@ export class PanelSqlSchema {
           ['_account_id_index', ['account_id'], false],
           ['_expires_at_index', ['expires_at'], false],
         ],
+      ),
+      ...this.table(
+        'panel_files',
+        [
+          `name VARCHAR(191)${binary}${ascii} NOT NULL PRIMARY KEY`,
+          'type VARCHAR(100) NOT NULL',
+          `content ${dialect === Dialect.MySql ? 'MEDIUMTEXT' : 'TEXT'} NOT NULL`,
+          `updated_at ${bigint} NOT NULL`,
+        ],
+        [],
       ),
     ];
   }

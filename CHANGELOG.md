@@ -197,6 +197,29 @@ The first release: the port of Shieldon 3.x Core, with a middleware for
     created there only. A session keeps a fingerprint of the password
     hash it signed in with and ends when the password changes, whatever
     the session store.
+  - Signing in and the account (the contract's `getSession`, `login`,
+    `verifyTwoFactor`, `logout`, `confirmPassword`, `getAccount`,
+    `changePassword`, `beginTwoFactor`, `confirmTwoFactor`,
+    `disableTwoFactor` and `regenerateRecoveryCodes`): a password, then a
+    TOTP code or a recovery code within 5 minutes; sudo mode for 15
+    minutes; the CSRF token on every request but `GET` (419); the
+    sign-in throttle and the routes' rate limits on a `CounterStore`
+    (`counters`); two-factor setup first for the roles the
+    `TwoFactorPolicyStore` names (`InMemoryTwoFactorPolicyStore`,
+    `SqlTwoFactorPolicyStore` in the new `panel_files` table), 403
+    `two_factor_setup` elsewhere; a new session id and CSRF token at the
+    password, at the code and on a new password, which also ends the
+    account's other sessions; `Cache-Control: no-cache, private` on every
+    JSON answer. The operations' auth, permissions, sudo mode and rate
+    limit are one table checked in one order, as later operations will
+    be. Every event of the PHP panel's audit log for them goes to the
+    `audit` option's `PanelAuditTrail` (`AuditEvent`), until the audit
+    log comes: both are experimental until then.
+  - Every contract case of those operations, the login page, the shell
+    and the logo (76) is replayed through the API on the seed
+    (`test/panel/cases.test.ts`), and 17 more up to their first step of
+    a later operation; the README's panel example signs in as written; and the Login and Account screenshots
+    match the contract's baselines (`scripts/panel-port-screenshots.sh`).
 
 ### Changed
 

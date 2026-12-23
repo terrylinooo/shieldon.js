@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FrozenClock } from '../../src/clock/frozen-clock.js';
 import { Accounts } from '../../src/panel/accounts.js';
-import { allowHeader, dispatch, type Operation } from '../../src/panel/operations.js';
+import { allowHeader, dispatch, operation, pathMatcher, type Operation } from '../../src/panel/operations.js';
 import { acceptableTypes } from '../../src/panel/panel.js';
 import { PasswordHasher } from '../../src/panel/password-hasher.js';
 import { Sessions } from '../../src/panel/sessions.js';
@@ -22,10 +22,18 @@ function request(cookie?: string): IncomingMessage {
 const response = { appendHeader: () => undefined } as unknown as ServerResponse;
 
 describe('the operations table', () => {
-  it('names operations of the contract, with their method, path and x-shieldon-auth; every other one is under /api/', async () => {
+  it('names operations of the contract, with their method, path, auth, permissions, sudo and throttle; every other one is under /api/', async () => {
     const { panel } = await seededPanel();
     const contract = contractOperations();
-    const served = panel.operations.map(({ method, path, operationId, auth }) => ({ method, path, operationId, auth }));
+    const served = panel.operations.map(({ method, path, operationId, auth, permissions, sudo, throttle }) => ({
+      method,
+      path,
+      operationId,
+      auth,
+      permissions,
+      sudo,
+      throttle,
+    }));
 
     expect(contract).toHaveLength(67);
 
@@ -44,19 +52,41 @@ describe('the operations table', () => {
 
   it('finds the first operation that matches, HEAD as GET, and the methods of a path for a 405', () => {
     const table: Operation<string>[] = [
-      { operationId: 'a', method: 'GET', path: '/a', auth: 'guest', matches: (page) => page === 'a', handler: 'get a' },
-      { operationId: 'b', method: 'POST', path: '/a', auth: 'guest', matches: (page) => page === 'a', handler: 'post a' },
-      { operationId: 'c', method: 'GET', path: '/{x}', auth: 'guest', matches: () => true, handler: 'any' },
+      operation({ operationId: 'a', method: 'GET', path: '/a', auth: 'guest' }, 'get a'),
+      operation({ operationId: 'b', method: 'POST', path: '/a', auth: 'guest' }, 'post a'),
+      operation({ operationId: 'c', method: 'GET', path: '/{x}', auth: 'guest', where: { x: '.*' } }, 'any'),
     ];
 
-    expect(dispatch(table, 'GET', 'a')).toEqual({ found: table[0] });
-    expect(dispatch(table, 'HEAD', 'a')).toEqual({ found: table[0] });
-    expect(dispatch(table, 'POST', 'a')).toEqual({ found: table[1] });
+    expect(dispatch(table, 'GET', 'a')).toEqual({ found: table[0], params: {} });
+    expect(dispatch(table, 'HEAD', 'a')).toEqual({ found: table[0], params: {} });
+    expect(dispatch(table, 'POST', 'a')).toEqual({ found: table[1], params: {} });
     expect(dispatch(table, 'DELETE', 'a')).toEqual({ allow: ['GET', 'POST'] });
-    expect(dispatch(table, 'GET', 'z')).toEqual({ found: table[2] });
+    expect(dispatch(table, 'GET', 'z/y')).toEqual({ found: table[2], params: { x: 'z/y' } });
     expect(dispatch(table.slice(0, 2), 'GET', 'z')).toBeNull();
     expect(allowHeader(['GET', 'POST'])).toBe('GET, HEAD, POST');
     expect(allowHeader(['DELETE'])).toBe('DELETE');
+  });
+
+  it('matches a contract path: each {name} one segment or its where pattern, URL-decoded, the literals as they are', () => {
+    const rule = pathMatcher('/api/rules/{ip}');
+    expect(rule('api/rules/203.0.113.9')).toEqual({ ip: '203.0.113.9' });
+    expect(rule('api/rules/2001%3Adb8%3A%3A1')).toEqual({ ip: '2001:db8::1' });
+    expect(rule('api/rules/a/b')).toBeNull();
+    expect(rule('api/rules/')).toBeNull();
+    expect(rule('api/rules/%E0%A4%A')).toBeNull();
+    expect(rule('apiXrules/1')).toBeNull();
+
+    const approve = pathMatcher('/api/approvals/{id}/approve', { id: '[0-9]+' });
+    expect(approve('api/approvals/12/approve')).toEqual({ id: '12' });
+    expect(approve('api/approvals/x/approve')).toBeNull();
+
+    const range = pathMatcher('/api/edge/ranges/{edge}/{list}', { edge: 'aws|gcp' });
+    expect(range('api/edge/ranges/gcp/v4')).toEqual({ edge: 'gcp', list: 'v4' });
+    expect(range('api/edge/ranges/azure/v4')).toBeNull();
+
+    expect(pathMatcher('/')('')).toEqual({});
+    expect(pathMatcher('/')('x')).toBeNull();
+    expect(pathMatcher('/a.b')('aXb')).toBeNull();
   });
 });
 
@@ -132,7 +162,7 @@ describe('a session after a password change', () => {
 
     // PanelSession.signIn() leaves what the panel checks.
     const session = await store.start(request());
-    session.signIn(ada?.id ?? 0, await panel.accounts.fingerprint(ada ?? (null as never)));
+    session.signIn(ada?.id ?? 0, await panel.accounts.fingerprint(ada ?? (null as never)), SEED_NOW);
     await store.save(session, request(), response);
     const signedIn = await fetch(`${base}/shieldon/rules`, {
       headers: { ...BROWSER, cookie: `shieldon_panel_session=${session.id}` },

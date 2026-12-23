@@ -8,7 +8,18 @@ import { bootstrapOf, contract } from './support.js';
 
 export interface CaseStep {
   operationId: string;
-  request: { method: string; path: string; query?: Record<string, string>; headers?: Record<string, string> };
+  request: {
+    method: string;
+    path: string;
+    query?: Record<string, string>;
+    headers?: Record<string, string>;
+    body?: unknown;
+    multipart?: Record<string, unknown>;
+    csrf?: boolean;
+  };
+  advance?: number;
+  repeat?: number;
+  capture?: Record<string, string>;
   expected: {
     status: number;
     headers: Record<string, string>;
@@ -118,7 +129,7 @@ export function matches(expected: unknown, actual: unknown): boolean {
 }
 
 /** What an answer does differently from a step's `expected`: an empty list when it matches. */
-export function differences(step: CaseStep, response: Response, text: string): string[] {
+export function differences(step: CaseStep, response: { status: number; headers: Headers }, text: string): string[] {
   const { expected } = step;
   const found: string[] = [];
   const status = response.status;
@@ -152,6 +163,10 @@ export function differences(step: CaseStep, response: Response, text: string): s
 
   if (expected.body !== undefined && !matches(expected.body, JSON.parse(text))) {
     found.push(`body ${text}`);
+  }
+
+  if (expected.empty === true && text !== '') {
+    found.push(`a body, expected none: ${text}`);
   }
 
   return found;

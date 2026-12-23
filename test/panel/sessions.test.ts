@@ -150,16 +150,18 @@ describe('Sessions', () => {
     expect((await store.read(sha256Hex(first.id), NOW))?.lastSeenAt).toBe(NOW + 2 * TOUCH_SECONDS - 1);
   });
 
-  it('signs an account in on a new id with its fingerprint, and out again', async () => {
+  it('signs an account in on a new id and CSRF token with its fingerprint, and out again', async () => {
     const { sessions } = setup();
     const session = await sessions.start(request());
     const id = session.id;
+    const token = session.csrfToken;
 
     session.data = { other: 1 };
-    session.signIn(4, 'f'.repeat(64));
+    session.signIn(4, 'f'.repeat(64), NOW);
     expect(session.id).not.toBe(id);
+    expect(session.csrfToken).not.toBe(token);
     expect(session.accountId).toBe(4);
-    expect(session.data).toEqual({ other: 1, fingerprint: 'f'.repeat(64) });
+    expect(session.data).toEqual({ other: 1, fingerprint: 'f'.repeat(64), confirmed: NOW });
     expect(session.matchesFingerprint('f'.repeat(64))).toBe(true);
     expect(session.matchesFingerprint('e'.repeat(64))).toBe(false);
     expect(session.matchesFingerprint('f')).toBe(false);

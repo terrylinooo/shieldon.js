@@ -7,14 +7,17 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Permissions } from '../../src/access/permissions.js';
 import type { AccountStore, NewAccount } from '../../src/panel/account-store.js';
 import type { SessionStore } from '../../src/panel/session-store.js';
+import type { TwoFactorPolicyStore } from '../../src/panel/two-factor-policy-store.js';
 import { Dialect } from '../../src/enums/dialect.js';
 import { Role, roleGrant, rolePreset } from '../../src/enums/role.js';
 import { InvalidArgumentError } from '../../src/errors.js';
 import { InMemoryAccountStore } from '../../src/panel/in-memory-account-store.js';
 import { InMemorySessionStore } from '../../src/panel/in-memory-session-store.js';
+import { InMemoryTwoFactorPolicyStore } from '../../src/panel/in-memory-two-factor-policy-store.js';
 import { PanelSqlSchema } from '../../src/panel/panel-sql-schema.js';
 import { SqlAccountStore } from '../../src/panel/sql-account-store.js';
 import { SqlSessionStore } from '../../src/panel/sql-session-store.js';
+import { SqlTwoFactorPolicyStore } from '../../src/panel/sql-two-factor-policy-store.js';
 import { Database } from '../../src/storage/sql/database.js';
 import { RecordingConnection } from '../fakes/recording-connection.js';
 import { TestDatabases } from '../fakes/test-databases.js';
@@ -28,6 +31,7 @@ function newAccount(username: string, role: Role = Role.Viewer): NewAccount {
 interface Stores {
   accounts: AccountStore;
   sessions: SessionStore;
+  policy: TwoFactorPolicyStore;
   done: () => Promise<void>;
 }
 
@@ -38,6 +42,7 @@ const backends: [string, () => Promise<Stores>][] = [
       Promise.resolve({
         accounts: new InMemoryAccountStore(),
         sessions: new InMemorySessionStore(),
+        policy: new InMemoryTwoFactorPolicyStore(),
         done: () => Promise.resolve(),
       }),
   ],
@@ -60,6 +65,7 @@ const backends: [string, () => Promise<Stores>][] = [
           return {
             accounts: new SqlAccountStore(db),
             sessions: new SqlSessionStore(db, { pruneOdds: 1 }),
+            policy: new SqlTwoFactorPolicyStore(db),
             done: async () => {
               await new PanelSqlSchema(db).drop();
               await connection.close?.();
@@ -206,6 +212,18 @@ for (const [backend, open] of backends) {
         await accounts.setPassword(5, 'x', NOW);
         await accounts.setTwoFactor(5, { secret: 'x' }, NOW);
         expect(await accounts.all()).toHaveLength(1);
+      });
+    });
+
+    describe('the two-factor policy', () => {
+      it('requires it of no role at first, then of the roles put, once each and in the order of Role', async () => {
+        const { policy } = stores;
+
+        expect(await policy.roles()).toEqual([]);
+        await policy.put([Role.Viewer, Role.Admin, Role.Viewer], NOW);
+        expect(await policy.roles()).toEqual([Role.Admin, Role.Viewer]);
+        await policy.put([], NOW + 1);
+        expect(await policy.roles()).toEqual([]);
       });
     });
 
@@ -361,6 +379,37 @@ describe('SqlSessionStore', () => {
   });
 });
 
+describe('SqlTwoFactorPolicyStore', () => {
+  it('reads a row it cannot parse, or roles it does not know, as no role', async () => {
+    const connection = await TestDatabases.connection(Dialect.Sqlite);
+    const db = new Database(connection ?? (null as never), '');
+    await new PanelSqlSchema(db).create();
+    const policy = new SqlTwoFactorPolicyStore(db);
+
+    for (const [content, roles] of [
+      ['not json', []],
+      ['{"admin": true}', []],
+      ['["admin", "root", 3]', [Role.Admin]],
+    ] as const) {
+      await db.run(`INSERT OR REPLACE INTO "panel_files" (name, type, content, updated_at) VALUES (?, ?, ?, ?)`, [
+        'panel.two-factor-policy',
+        'application/json',
+        content,
+        NOW,
+      ]);
+      expect(await policy.roles(), content).toEqual(roles);
+    }
+
+    await connection?.close?.();
+  });
+});
+
+describe('InMemoryTwoFactorPolicyStore', () => {
+  it('starts with the roles given', async () => {
+    expect(await new InMemoryTwoFactorPolicyStore([Role.Owner, Role.Admin, Role.Owner]).roles()).toEqual([Role.Owner, Role.Admin]);
+  });
+});
+
 describe('SqlAccountStore', () => {
   it('reads what another version wrote leniently: an unknown role is a Viewer, bad JSON no permission or code', async () => {
     const connection = new RecordingConnection(Dialect.PostgreSql);
@@ -406,22 +455,26 @@ describe('PanelSqlSchema', () => {
   it('writes MySQL tables with their indexes inline', () => {
     const statements = new PanelSqlSchema(new Database(new RecordingConnection(Dialect.MySql), 'app_')).statements();
 
-    expect(statements).toHaveLength(2);
+    expect(statements).toHaveLength(3);
     expect(statements[0]).toContain('CREATE TABLE IF NOT EXISTS `app_panel_users`');
     expect(statements[0]).toContain('UNIQUE KEY `app_panel_users_username_unique` (username)');
     expect(statements[1]).toContain('id CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY');
     expect(statements[1]).toContain('KEY `app_panel_sessions_expires_at_index` (expires_at)');
+    expect(statements[2]).toContain('name VARCHAR(191) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY');
+    expect(statements[2]).toContain('content MEDIUMTEXT NOT NULL');
     expect(statements.every((sql) => sql.endsWith('ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin'))).toBe(true);
   });
 
   it('writes PostgreSQL tables with BIGINT times, a byte collation and separate indexes', () => {
     const statements = new PanelSqlSchema(new Database(new RecordingConnection(Dialect.PostgreSql), '')).statements();
 
-    expect(statements).toHaveLength(5);
+    expect(statements).toHaveLength(6);
     expect(statements[0]).toContain('id BIGSERIAL PRIMARY KEY');
     expect(statements[0]).toContain('username VARCHAR(64) COLLATE "C" NOT NULL');
     expect(statements[0]).toContain('created_at BIGINT NOT NULL');
     expect(statements[1]).toBe('CREATE UNIQUE INDEX IF NOT EXISTS "panel_users_username_unique" ON "panel_users" (username)');
     expect(statements[4]).toBe('CREATE INDEX IF NOT EXISTS "panel_sessions_expires_at_index" ON "panel_sessions" (expires_at)');
+    expect(statements[5]).toContain('name VARCHAR(191) COLLATE "C" NOT NULL PRIMARY KEY');
+    expect(statements[5]).toContain('content TEXT NOT NULL');
   });
 });

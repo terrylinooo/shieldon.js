@@ -13,8 +13,7 @@ import { Panel } from '../../src/panel/panel.js';
 import { PanelAssets } from '../../src/panel/panel-assets.js';
 import { shellTexts } from '../../src/panel/shell-texts.js';
 import { LogoFiles } from '../fakes/logo-files.js';
-import { differences, readCase } from './contract.js';
-import { contractOperations, schemaErrors } from './schema.js';
+import { schemaErrors } from './schema.js';
 import { bootstrapOf, closeServers, root, SECRET, SEED_NOW, seededPanel, serve, servePanel } from './support.js';
 
 afterEach(async () => {
@@ -39,57 +38,6 @@ function fetchFrom(base: string, path: string, init: RequestInit = {}): Promise<
 function logoStore(logo: Logo | null): LogoStore {
   return { get: () => Promise.resolve(logo) };
 }
-
-describe('the contract cases of the shell and the logo', () => {
-  const cases = [
-    'getLoginPage',
-    'getShellHome',
-    'getShellHome--guest',
-    'getShellHome--two-factor-setup',
-    'getShellPage',
-    'getShellPage--guest',
-    'getShellPage--nested',
-    'getShellPage--two-factor-setup',
-    'getLogo',
-    'getLogo--guest',
-    'getLogo--guest-json',
-  ];
-
-  for (const name of cases) {
-    it(name, async () => {
-      const recorded = readCase(name);
-      const { panel, signIn } = await seededPanel();
-      const base = await servePanel(panel);
-      const cookie = recorded.actor.user === null ? null : await signIn(recorded.actor.user);
-
-      expect(recorded.steps).toHaveLength(1);
-
-      for (const step of recorded.steps) {
-        const headers: Record<string, string> = {
-          ...(step.request.path.startsWith('/api/') ? API : BROWSER),
-          ...(cookie === null ? {} : { cookie }),
-          ...Object.fromEntries(Object.entries(step.request.headers ?? {}).map(([key, value]) => [key.toLowerCase(), value])),
-        };
-        const response = await fetch(`${base}/shieldon${step.request.path}`, {
-          method: step.request.method,
-          headers,
-          redirect: 'manual',
-        });
-
-        const text = await response.text();
-        expect(differences(step, response, text)).toEqual([]);
-
-        // The status is one the operation documents, and a shell's bootstrap is a ShellBootstrap.
-        const operation = contractOperations().find((other) => other.operationId === name.split('--')[0]);
-        expect(operation?.statuses).toContain(String(response.status));
-
-        if (response.headers.get('content-type')?.startsWith('text/html') === true && response.status === 200) {
-          expect(schemaErrors('ShellBootstrap', bootstrapOf(text))).toEqual([]);
-        }
-      }
-    });
-  }
-});
 
 describe('the shell', () => {
   it('holds what the contract lists, the built files as the manifest names them', async () => {
