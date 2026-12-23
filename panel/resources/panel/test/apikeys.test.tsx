@@ -410,7 +410,7 @@ describe('Connecting an AI agent', () => {
     expect(within(card()).getByText('Not installed')).toBeInTheDocument();
     expect(within(card()).getByLabelText('Install laravel/mcp')).toHaveTextContent('composer require laravel/mcp');
     expect(within(card()).getByRole('button', { name: 'Copy: Install laravel/mcp' })).toBeInTheDocument();
-    expect(within(card()).getByText(/needs the laravel\/mcp package/)).toHaveTextContent('php artisan route:cache');
+    expect(within(card()).getByText('The MCP server is not available in this port yet.')).toBeInTheDocument();
   });
 
   it('says when the cached routes were made without /mcp', async () => {

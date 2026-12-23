@@ -239,7 +239,7 @@ const site = shieldonHandler(shieldon.middleware(pipeline, { captcha }), (req, r
   res.end('Hello');
 });
 
-createServer(shieldonPanelHandler(shieldon.panelOptions(), site)).listen(3000);
+createServer(shieldonPanelHandler(shieldon.panelOptions({ pipeline }), site)).listen(3000);
 ```
 
 MySQL, MariaDB or PostgreSQL run on the app's own connection: the
@@ -380,9 +380,18 @@ frontend as the PHP package, built and shipped in the package (no Node
 tooling to run for it), served by this package under a path of your site,
 `/shieldon` by default. This preview serves the login page, the panel's
 pages and its built files, signing in (a password, then a code from an
-authenticator app or a recovery code) and the Account page (password,
-two-factor authentication, recovery codes); the other screens' API comes
-in the next releases.
+authenticator app or a recovery code), the Account page (password,
+two-factor authentication, recovery codes) and the read-only pages: the
+Dashboard, Rules, Logs, Audit log, Users, Settings and System pages and
+the Edge page's setup. The System page's health checks are those of the
+PHP package's `shieldon:doctor` that apply here: each store answers a
+read (the accounts, sessions, two-factor policy, rules, logs, audit log
+and edge sync state), the counter store counts, the stored credentials
+open with the secret key, and warnings when there is no Owner yet (run
+`npx shieldon admin create`), when the counters are one process's memory
+or one SQLite file, when `edge.dry_run` is on and when a listed edge
+firewall has not synced yet. Changing rules, settings, accounts,
+components and the edge from the panel comes in the next releases.
 
 ```ts
 import { createServer } from 'node:http';
@@ -391,9 +400,14 @@ import {
   NodeSqliteConnection,
   PanelSqlSchema,
   SqlAccountStore,
+  SqlAuditStore,
   SqlCounterStore,
+  SqlEdgeStateRepository,
+  SqlLogRepository,
+  SqlRuleRepository,
   SqlSchema,
   SqlSessionStore,
+  SqlSettingsRepository,
   SqlTwoFactorPolicyStore,
   shieldonPanelHandler,
 } from 'shieldon';
@@ -412,6 +426,14 @@ const panel = {
   // The sign-in throttle's counters, shared by every process of the app
   // (the firewall's `counters` table); this process's memory by default.
   counters: new SqlCounterStore(db),
+  // The audit log: sign-ins and changes (this process's memory by default).
+  audit: new SqlAuditStore(db),
+  // The firewall's stores, for the read-only pages (each this process's
+  // memory by default): give the ones the firewall uses.
+  rules: new SqlRuleRepository(db),
+  logs: new SqlLogRepository(db),
+  settings: new SqlSettingsRepository(db),
+  edgeState: new SqlEdgeStateRepository(db),
   // Behind a proxy that ends TLS: secureCookie: true.
 };
 
@@ -454,11 +476,18 @@ per username and address (5 a minute) and per address (20), wrong codes
 per account (5 a minute from one address, 15 in 15 minutes from all);
 a new password needs the current one in the same request; turning
 two-factor authentication on or off and new recovery codes need the
-password (or a code) given within the last 15 minutes. The panel's audit
-log comes in a later release; until then give an `audit` option (a
-`PanelAuditTrail`) to keep its sign-in and account events. The `audit`
-option and its types are experimental: they may change before that
-release.
+password (or a code) given within the last 15 minutes. Every sign-in and
+account event goes to the audit log, which the Audit log page lists, and
+so does each change `shieldon admin` makes (create, password, reset-2fa),
+as the command line's: `SqlAuditStore` keeps it in the `panel_audit`
+table (`PanelSqlSchema` creates it), `InMemoryAuditStore` in this
+process's memory, the newest 10 000 entries. The `audit`
+option and its types are experimental until the panel's audit log is
+complete: they may change in a minor release. With `Shieldon.create()`,
+`panelOptions()` gives every one of these stores from the configuration;
+`panelOptions({ pipeline, trustedProxy })` adds the firewall's pipeline,
+whose stages the dashboard lists, and the trusted-proxy preset the Edge
+page shows.
 [PANEL.md](PANEL.md) says how the frontend is copied from the PHP
 repository and built, and where this server differs from the PHP one.
 

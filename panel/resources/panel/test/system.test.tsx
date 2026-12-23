@@ -92,7 +92,7 @@ describe('SystemPage', () => {
 
     const install = within(await table('Install'));
     expect(install.getByRole('row', { name: /Shieldon 3\.0\.0/ })).toBeInTheDocument();
-    expect(install.getByRole('row', { name: /Environment/ })).toHaveTextContent('production.env: APP_ENVConfig: app.env');
+    expect(install.getByRole('row', { name: /^Environment/ })).toHaveTextContent('productionEnvironment: APP_ENVConfig: app.env');
     expect(install.getByRole('row', { name: /Debug mode/ })).toHaveTextContent('No');
     expect(install.getByRole('row', { name: /Application key/ })).toHaveTextContent('Set');
     expect(install.getByRole('row', { name: /Sign-in/ })).toHaveTextContent("Shieldon's own accounts");
@@ -163,7 +163,7 @@ describe('SystemPage', () => {
     let storage = within(await table('Where data is kept'));
     expect(storage.getByRole('row', { name: /^Counters/ })).toHaveTextContent('Counts nothing');
     expect(storage.getByRole('row', { name: /^Counters/ })).toHaveTextContent('The array driver forgets everything after each request');
-    expect(storage.getByRole('row', { name: /^Allows and bans/ })).toHaveTextContent('The app\'s own class, bound in place of Shieldon\'s:App\\Firewall\\RedisRulesCustom');
+    expect(storage.getByRole('row', { name: /^Allows and bans/ })).toHaveTextContent('The app\'s own store, given in place of Shieldon\'s:App\\Firewall\\RedisRulesCustom');
     expect(storage.getByRole('row', { name: /^Firewall log/ })).toHaveTextContent('Driver: not defined');
     expect(storage.getByRole('row', { name: /^Firewall log/ })).toHaveTextContent('Not defined');
     expect(storage.getByRole('row', { name: /^Copy of the settings/ })).toHaveTextContent('reaches the others only when their copy expires');

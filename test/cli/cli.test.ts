@@ -12,6 +12,7 @@ import { Role } from '../../src/enums/role.js';
 import { Accounts } from '../../src/panel/accounts.js';
 import { InMemoryAccountStore } from '../../src/panel/in-memory-account-store.js';
 import { InMemorySessionStore } from '../../src/panel/in-memory-session-store.js';
+import { InMemoryAuditStore } from '../../src/panel/in-memory-audit-store.js';
 import { PanelSqlSchema } from '../../src/panel/panel-sql-schema.js';
 import { Panel } from '../../src/panel/panel.js';
 import { Sessions } from '../../src/panel/sessions.js';
@@ -19,6 +20,10 @@ import { SystemClock } from '../../src/clock/system-clock.js';
 import { closeServers, SECRET, servePanel } from '../panel/support.js';
 import { PasswordHasher } from '../../src/panel/password-hasher.js';
 import { SqlAccountStore } from '../../src/panel/sql-account-store.js';
+import { SqlAuditStore } from '../../src/panel/sql-audit-store.js';
+import { AuditQuery } from '../../src/panel/audit-query.js';
+import { AuditEvent } from '../../src/enums/audit-event.js';
+import { AuditActorType } from '../../src/enums/audit-actor-type.js';
 import { Database } from '../../src/storage/sql/database.js';
 import { NodeSqliteConnection } from '../../src/storage/sql/node-sqlite-connection.js';
 
@@ -297,6 +302,69 @@ describe('shieldon admin, on a SQLite database', () => {
     await close();
   });
 
+  it("records each account change in the audit log, as the command line's", async () => {
+    cheapHashes();
+    await main(
+      ['admin', 'create', 'ada', '--name', 'Ada', '--password-stdin', '--sqlite', database],
+      streams('a long passphrase\n'),
+    );
+    await main(['admin', 'password', 'ada', '--password-stdin', '--sqlite', database], streams('a newer passphrase\n'));
+    await main(['admin', 'reset-2fa', 'ada', '--sqlite', database], streams());
+    await main(['admin', 'list', '--sqlite', database], streams());
+    await main(['admin', 'password', 'nobody', '--password-stdin', '--sqlite', database], streams('a newer one\n'));
+
+    const connection = await NodeSqliteConnection.open(database);
+    const audit = new SqlAuditStore(new Database(connection));
+    const entries = await audit.query(new AuditQuery());
+    await connection.close();
+
+    expect(
+      entries.map(({ event, actor, target, before, after, ip, userAgent }) => ({
+        event,
+        actor,
+        target,
+        before,
+        after,
+        ip,
+        userAgent,
+      })),
+    ).toEqual(
+      [
+        {
+          event: AuditEvent.UserCreated,
+          actor: { type: AuditActorType.Console, id: null, name: 'shieldon admin create' },
+          target: 'ada',
+          before: null,
+          after: {
+            name: 'Ada',
+            role: 'owner',
+            permissions: expect.arrayContaining(['users:create', 'system:view']) as string[],
+          },
+          ip: null,
+          userAgent: null,
+        },
+        {
+          event: AuditEvent.UserPasswordSet,
+          actor: { type: AuditActorType.Console, id: null, name: 'shieldon admin password' },
+          target: 'ada',
+          before: null,
+          after: null,
+          ip: null,
+          userAgent: null,
+        },
+        {
+          event: AuditEvent.UserTwoFactorReset,
+          actor: { type: AuditActorType.Console, id: null, name: 'shieldon admin reset-2fa' },
+          target: 'ada',
+          before: { two_factor: false },
+          after: { two_factor: false },
+          ip: null,
+          userAgent: null,
+        },
+      ].reverse(),
+    );
+  });
+
   it('says so when the database cannot be opened', async () => {
     const io = streams();
 
@@ -320,10 +388,12 @@ describe('shieldon admin, with a config module', () => {
     const sessions = new InMemorySessionStore();
     await sessions.write({ key: 'k', accountId: 1, data: '{}', lastSeenAt: 0 }, 10_000_000_000);
     const accounts = new InMemoryAccountStore();
+    const audit = new InMemoryAuditStore();
     (globalThis as Record<string, unknown>)['__shieldonCliTest'] = {
       accounts,
       sessions,
       hasher: new PasswordHasher({ iterations: 3 }),
+      audit,
     };
     writeFileSync(file, 'export default async () => globalThis.__shieldonCliTest;\n');
 
@@ -342,6 +412,10 @@ describe('shieldon admin, with a config module', () => {
     const list = streams();
     expect(await main(['admin', 'list', '--config', plain], list)).toBe(0);
     expect(list.out()).toContain('ada');
+    expect((await audit.query(new AuditQuery())).map((entry) => entry.event)).toEqual([
+      AuditEvent.UserPasswordSet,
+      AuditEvent.UserCreated,
+    ]);
 
     delete (globalThis as Record<string, unknown>)['__shieldonCliTest'];
   });

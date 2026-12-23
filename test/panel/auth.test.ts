@@ -17,7 +17,7 @@ import type { Panel } from '../../src/panel/panel.js';
 import { json } from '../../src/panel/replies.js';
 import { checkStrings } from '../../src/panel/input.js';
 import { Client, type Answer } from './replay.js';
-import { loadSeed, seconds, type SeededPanel } from './seed.js';
+import { loadSeed, recorded, seconds, type SeededPanel } from './seed.js';
 import { closeServers, seededPanel, servePanel } from './support.js';
 
 afterEach(async () => {
@@ -99,7 +99,7 @@ describe('signing in', () => {
     await browser.send(POST('/api/auth/confirm'), { password: 'wrong wrong wrong' });
     await browser.send(POST('/api/auth/logout'));
 
-    expect(seeded.audit.entries.map(({ id, event, actor, target, after, ip, userAgent }) => [id, event, actor.name, target, after, ip, userAgent])).toEqual([
+    expect((await recorded(seeded)).map(({ id, event, actor, target, after, ip, userAgent }) => [id, event, actor.name, target, after, ip, userAgent])).toEqual([
       [28, 'session.login_failed', 'guest', 'ada', null, '127.0.0.1', UA],
       [29, 'session.two_factor_failed', 'ada', 'ada', null, '127.0.0.1', UA],
       [30, 'session.login', 'ada', 'ada', { two_factor: true, with: 'recovery_code', codes_left: 9 }, '127.0.0.1', UA],
@@ -107,11 +107,11 @@ describe('signing in', () => {
       [32, 'session.confirm_failed', 'ada', 'ada', { with: 'password' }, '127.0.0.1', UA],
       [33, 'session.logout', 'ada', null, null, '127.0.0.1', UA],
     ]);
-    expect(JSON.stringify(seeded.audit.entries)).not.toMatch(/wrong|passphrase|aaaaa|ccccc|000000/);
-    expect(seeded.audit.json()[0]).toMatchObject({ id: 33, resource: 'session', user_agent: UA, created_at: seeded.seed.now });
+    expect(JSON.stringify((await recorded(seeded)))).not.toMatch(/wrong|passphrase|aaaaa|ccccc|000000/);
+    expect((await recorded(seeded)).at(-1)).toMatchObject({ id: 33, resource: 'session', userAgent: UA, createdAt: seconds(seeded.seed.now) });
   });
 
-  it('records nothing without an audit trail, and says an Owner is missing', async () => {
+  it('keeps the audit log in memory by default, and says an Owner is missing', async () => {
     const { panel, accounts } = await seededPanel();
     const browser = await client(panel);
     const ok = await browser.send(POST('/api/auth/login'), { username: 'vera', password: 'vera sample passphrase (fake)' });
@@ -252,7 +252,7 @@ describe('the account', () => {
     expect(seeded.sessions.size).toBe(1);
     expect(body(await other.send({ method: 'GET', path: '/api/auth/session' }))).toMatchObject({ state: 'guest' });
     expect(body(await browser.send({ method: 'GET', path: '/api/auth/session' }))).toMatchObject({ state: 'signed_in' });
-    expect(seeded.audit.entries.at(-1)).toMatchObject({ event: 'account.password', target: 'vera' });
+    expect((await recorded(seeded)).at(-1)).toMatchObject({ event: 'account.password', target: 'vera' });
   });
 
   it('refuses a new password too short, and fails with the store', async () => {
@@ -288,7 +288,7 @@ describe('the account', () => {
 
     const vera = await signedInAs(seeded, 'vera');
     expect((await vera.send(POST('/api/account/two-factor/confirm'), { code: '123456' })).status).toBe(422);
-    expect(seeded.audit.entries.at(-1)).toMatchObject({ event: 'account.two_factor_setup_failed', target: 'vera' });
+    expect((await recorded(seeded)).at(-1)).toMatchObject({ event: 'account.two_factor_setup_failed', target: 'vera' });
   });
 
   it('records each change of the second factor', async () => {
@@ -303,7 +303,7 @@ describe('the account', () => {
     );
     await ada.send(POST('/api/account/two-factor/confirm'), { code: Totp.code(String(begun['secret']), seconds(seeded.seed.now)) });
 
-    expect(seeded.audit.entries.slice(-3).map((entry) => entry.event)).toEqual([
+    expect((await recorded(seeded)).slice(-3).map((entry) => entry.event)).toEqual([
       'account.recovery_codes',
       'account.two_factor_disabled',
       'account.two_factor_enabled',

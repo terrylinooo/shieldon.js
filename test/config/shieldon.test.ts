@@ -66,6 +66,7 @@ const TABLES = [
   'panel_users',
   'panel_sessions',
   'panel_files',
+  'panel_audit',
 ];
 
 let dir: string;
@@ -231,7 +232,7 @@ describe('Shieldon.create(), driver sqlite', () => {
     await shieldon.migrate();
     expect(
       await shieldon.database?.value("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 'env_%'"),
-    ).toBe(10);
+    ).toBe(11);
     await shieldon.close();
   });
 
@@ -363,6 +364,14 @@ describe('what Shieldon builds over the stores', () => {
     expect(options.sessions).toBe(shieldon.stores.sessions);
     expect(options.twoFactorPolicy).toBe(shieldon.stores.twoFactorPolicy);
     expect(options.counters).toBe(shieldon.stores.counters);
+    expect(options.pipeline).toBeUndefined();
+    expect(options.trustedProxy).toBeUndefined();
+
+    const pipeline = new InspectionPipeline([]);
+    const given = shieldon.panelOptions({ pipeline, trustedProxy: 'cloudflare' });
+
+    expect(given.pipeline).toBe(pipeline);
+    expect(given.trustedProxy).toBe('cloudflare');
 
     const base = await serve(shieldonPanelHandler(options));
     const page = await fetch(`${base}/admin/login`);

@@ -21,13 +21,6 @@ const seeded = await loadSeed();
 
 const server = createServer((req, res) => {
   void (async () => {
-    if (req.method === 'GET' && (req.url ?? '').split('?')[0] === '/shieldon/api/audit') {
-      res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ data: seeded.audit.json() }));
-
-      return;
-    }
-
     if (!(await seeded.panel.handle(req, res))) {
       res.statusCode = 404;
       res.end('Not the panel.');

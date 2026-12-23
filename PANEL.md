@@ -10,10 +10,15 @@ mount it.
 
 The panel comes in stages. The first (P1a) served the login page, the
 panel's pages and the built files, with the accounts, sessions and the
-`shieldon admin` command behind them. This one (P1b) adds signing in,
-two-factor authentication, sudo mode and the Account page's API. The
-other screens' JSON API comes in the next stages; until then their API
-calls answer 404.
+`shieldon admin` command behind them. P1b added signing in,
+two-factor authentication, sudo mode and the Account page's API. This
+one (P2a) serves the read-only pages: the Dashboard (`getDashboard`), the
+Rules (`listRules`, `getRule`), the Logs (`listLogs`), the Audit log
+(`listAudit`), the Users (`listUsers`), the Settings (`getSettings`),
+the System page (`getSystem`, `runNetworkChecks`) and the Edge page's
+setup (`getEdge`, which the dashboard reads). Changing them (rules,
+settings, accounts, components, the edge) comes in the next stages; until
+then those API calls answer 404.
 
 ## What is copied, and where
 
@@ -47,16 +52,75 @@ checking.
 
 ### The frontend
 
-None: every file of `panel/resources/panel` (and of the other copies) is
-the PHP repository's at `UPSTREAM`, byte for byte, and the build in
-`panel/public` is the PHP repository's `public/` at `UPSTREAM` (same file
-names, same hashes). `scripts/panel-diff.sh --check` proves both against
-a checkout of the PHP repository, and `scripts/panel-check.sh` that a
-fresh build here gives the same files.
+Every file of `panel/resources/panel` (and of the other copies) is the
+PHP repository's at `UPSTREAM`, byte for byte, but for the port's own
+changes that `panel/PORT_CHANGES` lists. `scripts/panel-diff.sh --check`
+proves the rest against a checkout of the PHP repository, and
+`scripts/panel-check.sh` that a fresh build here gives the files committed
+in `panel/public`.
 
-The words the frontend itself writes about the PHP package (the System
-page's labels, the API docs page) are the PHP package's for now: they
-change in the PHP repository first, when the ports' wording is settled.
+The intended differences, all in the frontend's words:
+
+- **This port's words over the copied messages.** The System page (and
+  a few hints of the Dashboard, Rules, Settings and Edge pages) speaks of
+  PHP, Laravel, `.env`, `config/shieldon.php` and `php artisan`; here it
+  describes Node.js, the app's options and this port's commands. One module a locale,
+  `src/i18n/port/<locale>.ts` (15, as the copied dictionaries), is merged
+  over that locale's messages in `src/i18n/index.tsx`; placeholders and
+  ICU plurals are kept, and the i18n tests hold every locale to the same
+  keys. It rewords `system.intro`, `system.healthIntro`,
+  `system.healthNetworkIntro`, `system.envVar` ("Environment:"),
+  `system.storageIntro` (the database, or this process's memory without
+  one), `system.storage.settings.what`,
+  `system.storage.hint.single_server`, `system.storage.hint.uncached`
+  ("Every request reads the stored settings", not "the settings table",
+  which a memory-only setup does not have), `system.storage.custom`,
+  `logo.configured` ("Set in the app's panel options"),
+  `mcp.notInstalledHint`, which the System page shows under the MCP row
+  ("The MCP server is not available in this port yet"),
+  `edge.unreadable` (the Dashboard's and the Rules page's edge card: 'Run
+  "npx shieldon migrate"'), `secret.hintConfig` (the Settings and Edge
+  pages' credential that the app's `staticSettings` give: "Comes from the
+  static settings the app gives, not stored here") and
+  `edgePage.proxyNone` ("None: the trusted proxies given to the firewall
+  decide the client IP"). It adds three keys for this runtime's rows:
+  `system.row.node` ("Node.js") and `system.state.rest_api.not_installed`
+  / `system.state.mcp.not_installed` ("Not available in this port yet").
+- **The copied tests that read those words** (`test/system.test.tsx`,
+  `test/apikeys.test.tsx`, `test/logo.test.tsx`, `test/edge.test.tsx`,
+  `test/edgepage.test.tsx`) expect this port's.
+- **The build** in `panel/public` is this frontend's, so its JavaScript
+  and CSS hashes differ from the PHP repository's `public/`.
+
+None of these is on a page the screenshots compare outside the
+allow-list: the System page is allow-listed whole, and the other words
+are not on the seed's screens (the seed's edge state reads, and its
+Cloudflare token is stored, which shows `secret.hint`). After `--sync`,
+apply them again (`git diff` shows what the copy undid).
+
+**PHP words still on a served page**, and why they stay:
+
+- `settings.intro` (the Settings page: "A value changed here replaces
+  the one in config/shieldon.php; 'Use config value' brings that one
+  back") and `help.edge.providers.google.credentials` (the help of the
+  Google Cloud Armor credentials, naming `config/shieldon.php`). The
+  contract's list of "The frontend's own words" does not name them, and
+  `settings.intro` is on the Settings baseline, which is compared to 0
+  pixels: rewording it here would break that screenshot. To raise in the
+  PHP repository: add both keys to the contract's list, and
+  `settings.intro` to the Settings screenshot's allow-list (or let the
+  server give the words), so a port can reword them.
+- `system.configCached`, `system.routesCached` and
+  `system.hint.restNotRouted` (`php artisan config:cache`,
+  `route:cache`): the System page shows them only when the server says
+  the configuration or the routes are cached, or the REST API is
+  installed but not routed, which this port never reports.
+- The words of the pages not served yet: `edgePage` aside, the Edge
+  blocklist and ranges pages (`blocklist.keepBanNote`,
+  `ranges.manualList`), the Components page (`components.*`,
+  `probes.intro`, `stage.*.description`), the MCP and REST API words
+  (`mcp.disabledHint`, `mcp.notRoutedHint`, `mcp.install`,
+  `apiDocs.*`). Each is settled with its page.
 
 ### The server
 
@@ -124,11 +188,84 @@ here are compared, at least in part. The
 answers are written by `JSON.stringify`, which never writes `1.0` for
 an integer, so the README's integer rule holds by construction.
 
+### The read-only pages
+
+The panel reads the firewall's own stores, given as options (`rules`,
+`logs`, `settings`, `edgeState`; `Shieldon.panelOptions()` passes the
+configured ones), each this process's memory by default. Where the PHP
+package reads the Laravel app, here:
+
+- **Dashboard.** `status.stages` lists the stages of the `pipeline`
+  option (`Shieldon.panelOptions({ pipeline })`) by their class names (`IpRule`, `component:<id>` for a rule
+  component), none without one; `status.enabled` is true (the panel does
+  not see whether the app runs the firewall), and `status.logs` says
+  whether a `logs` store was given.
+- **Settings.** Each setting's `default` is the PHP package's
+  `config/shieldon.php` default with the app's `staticSettings` over it;
+  the stored credentials are opened with `settingsSecrets` (a
+  `KeyedSecretBox` under the panel's secret key by default) and never
+  sent back.
+- **Audit log.** `listAudit` reads the `audit` option, a
+  `PanelAuditStore`: `InMemoryAuditStore` by default, `SqlAuditStore`
+  (`panel_audit`, created by `migrate()` with the panel's tables) from
+  `Shieldon.panelOptions()`. Every sign-in and account event goes there,
+  and so does each change of `shieldon admin` (`users.create`,
+  `users.password`, `users.two_factor_reset`, as PHP's `shieldon:admin`
+  writes them) with the actor
+  `{ type: "console", id: null, name: "shieldon admin <task>" }` (PHP:
+  "artisan shieldon:admin"), into the
+  audit log of the configuration the command opened. `InMemoryAuditStore`
+  keeps the newest 10 000 entries (its `capacity`), so failed sign-ins
+  from many addresses cannot grow the process without bound; for a
+  lasting log use `SqlAuditStore` and prune it (`prune(before)`) on a
+  schedule: this port has no retention setting or prune command yet (PHP:
+  `shieldon.audit.retention_days`, `shieldon:prune --audit-days`).
+- **Query checks.** Each parameter gets the message of every rule it
+  breaks, as Laravel without `bail` ("0.5" for `per_page`: not an
+  integer, and less than 1). One difference: Laravel's `date` asks PHP's
+  `strtotime()`, which also takes words, so for a `since` that is not ISO
+  8601 PHP may add "must be a valid date" to the format's message; here
+  it gets the format's message alone. The contract's cases hold none of
+  these.
+- **System.** The rows are this runtime's: Shieldon's version, Node.js,
+  `NODE_ENV`, the panel's path and idle sign-out with their
+  `SHIELDON_*` variables, the switches the settings hold, the edge
+  firewalls, and the REST API and MCP server as not available in this
+  port yet. The variables are the `SHIELDON_*` ones `Shieldon.create()`
+  reads (the secret key only as set or not). The storage table says
+  where each kind of data is kept (this process's memory, SQLite, a
+  database server, a cache, or the app's own class). The health checks
+  are those of the PHP package's `shieldon:doctor` that apply here, run
+  without a network call:
+  - `Settings`: the static and the stored settings are valid;
+  - `Stored credentials`: each one stored opens with `settingsSecrets`
+    (fails when the secret key changed since; none stored, no check);
+  - `Rule store`, `Firewall log`, `Audit log`, `Edge sync state`: each
+    answers a read (`npx shieldon migrate` when a table is missing);
+  - `Counter store`: a new counter starts at 1; `Counters on one server`
+    warns when they are this process's memory or one SQLite file;
+  - the edge: skipped with none in `edge.drivers`, each listed one built
+    from its settings, `Edge dry run` when `edge.dry_run` is on,
+    `Edge sync` ("No sync yet") or `Edge last sync <name>` (a warning when it
+    failed);
+  - `Admin panel sign-in`: an Owner exists (a warning without one: 'run
+    "npx shieldon admin create"'), `Panel sessions` and
+    `Two-factor policy` answer a read.
+
+  PHP's checks of the components table and the pipeline order, the
+  honeypot and probes, the CAPTCHA driver, alerts, the queue, the trusted
+  proxy ranges' age, the gate mode and the logo are left out: this port
+  has no such configuration yet (its pipeline is the app's code), or the
+  panel is not given it. `runNetworkChecks` also asks each listed edge
+  firewall for its list through the `edgeHttp` client (`fetch()` by
+  default). A failure is named by its class only, never with its
+  message, which could hold a connection string.
+
 The screenshots of the pages served so far match the contract's
 baselines, 0 pixels apart in the Chromium `browser.json` names:
 
 ```sh
-sh scripts/panel-port-screenshots.sh     # PAGES=Login,Account by default; FUZZY=1 for another Chromium build
+sh scripts/panel-port-screenshots.sh     # every page served by default; FUZZY=1 for another Chromium build
 ```
 
 serves the panel on the seed on `127.0.0.1` (`node
@@ -136,9 +273,20 @@ scripts/panel-seed-server.mjs --port 8710`, which runs
 `test/panel/seed-server.ts` through the TypeScript of the dev
 dependencies), takes the pages with `node scripts/panel-screenshots.mjs
 --base-url`, signing in as the harness does, and compares them with
-`contracts/panel/screenshots`. Until the audit log comes, the dev server
-answers the harness's one `GET /api/audit` (the sign-in it checks) from
-the panel's audit trail. The harness also runs on the built files alone
+`contracts/panel/screenshots`. The pages served so far are Login (and
+mobile), Account, Dashboard (and mobile), Rules (and mobile), Logs,
+Audit, Users, Settings and System (allow-listed: it shows this runtime):
+
+```sh
+PAGES=Login,Account,Dashboard,Rules,Logs,Audit,Users,Settings,System sh scripts/panel-port-screenshots.sh
+```
+
+The dev server's seed (`test/panel/seed.ts`) loads every section the
+read-only pages show at the seed's frozen time: the accounts, the rules,
+the 360 log entries, the 27 audit entries, the stored settings (the
+Cloudflare token sealed as the panel stores it), the pipeline (its
+stages, for the dashboard) and the Cloudflare sync with a fake Cloudflare
+answering the network checks. The harness also runs on the built files alone
 (`node scripts/panel-screenshots.mjs --assets panel/public`) and
 matches the baselines.
 
@@ -165,6 +313,7 @@ sessions.
 | Two-factor policy                          | `InMemoryTwoFactorPolicyStore` | `SqlTwoFactorPolicyStore` (`panel_files`) | -                   |
 | Sessions (`panel.sessions`)                | `InMemorySessionStore`         | `SqlSessionStore` (`panel_sessions`)      | `CacheSessionStore` |
 | Sign-in throttle, rate limits (`counters`) | `InMemoryCounterStore`         | `SqlCounterStore` (`counters`)            | `CacheCounterStore` |
+| Audit log (`panel.audit`)                  | `InMemoryAuditStore`           | `SqlAuditStore` (`panel_audit`)           | -                   |
 
 On one server or several: `sqlite` is one host's file; `mysql` and
 `pgsql` give every server the same accounts, policy and sessions, and

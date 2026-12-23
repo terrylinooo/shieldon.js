@@ -18,7 +18,27 @@ import { Audit, type PanelHandler } from './context.js';
 import { InMemorySessionStore } from './in-memory-session-store.js';
 import { InMemoryTwoFactorPolicyStore } from './in-memory-two-factor-policy-store.js';
 import { KeyedSecretBox } from './keyed-secret-box.js';
-import type { PanelAuditTrail } from './panel-audit.js';
+import type { PanelAuditStore } from './panel-audit.js';
+import { InMemoryAuditStore } from './in-memory-audit-store.js';
+import type { EdgeHttp } from '../contracts/edge-http.js';
+import type { EdgeStateRepository } from '../contracts/edge-state-repository.js';
+import type { LogRepository } from '../contracts/log-repository.js';
+import type { RuleRepository } from '../contracts/rule-repository.js';
+import type { SecretBox } from '../contracts/secret-box.js';
+import type { SettingsRepository } from '../contracts/settings-repository.js';
+import { FetchEdgeHttp } from '../edge/fetch-edge-http.js';
+import type { InspectionPipeline } from '../inspection/inspection-pipeline.js';
+import type { SettingsTree } from '../settings/settings.js';
+import { InMemoryEdgeStateRepository } from '../storage/in-memory-edge-state-repository.js';
+import { InMemoryLogRepository } from '../storage/in-memory-log-repository.js';
+import { InMemoryRuleRepository } from '../storage/in-memory-rule-repository.js';
+import { InMemorySettingsRepository } from '../storage/in-memory-settings-repository.js';
+import { AdminApi } from './admin-api.js';
+import { FirewallApi } from './firewall-api.js';
+import { PanelEdge } from './panel-edge.js';
+import { PanelSettings } from './panel-settings.js';
+import { SettingsApi } from './settings-api.js';
+import { type PanelStorage, type PanelSystemOptions, SystemApi } from './system-api.js';
 import { PanelAssets } from './panel-assets.js';
 import { type PanelActor, PanelAuth } from './panel-auth.js';
 import { PasswordHasher } from './password-hasher.js';
@@ -86,11 +106,48 @@ export interface PanelOptions {
    */
   counters?: CounterStore;
   /**
-   * Where the panel's audit entries go: nowhere by default (the audit log comes in a later stage).
+   * The audit log: who signed in, and who changed what. This process's
+   * memory by default (InMemoryAuditStore); give a SqlAuditStore to keep it
+   * beside the accounts.
    *
-   * @experimental Until the panel's audit log ships: it may change in a minor release.
+   * @experimental Until the panel's audit log is complete: it may change in a minor release.
    */
-  audit?: PanelAuditTrail;
+  audit?: PanelAuditStore;
+  /** The firewall's allows and bans, as the firewall reads them: this process's memory by default. */
+  rules?: RuleRepository;
+  /** The firewall's log: none is shown by default (an empty InMemoryLogRepository). */
+  logs?: LogRepository;
+  /** The settings stored at run time, as the firewall reads them: this process's memory by default. */
+  settings?: SettingsRepository;
+  /**
+   * The app's static settings (the PHP package's config/shieldon.php), laid
+   * over the defaults object by object: what the panel shows as each
+   * setting's default, and in force where nothing is stored.
+   */
+  staticSettings?: SettingsTree;
+  /** Opens the stored credentials (edge.providers.*): a KeyedSecretBox under `secretKey` by default. */
+  settingsSecrets?: SecretBox;
+  /** What each edge firewall last synced: this process's memory by default. */
+  edgeState?: EdgeStateRepository;
+  /** The edge firewalls' HTTP client, for the System page's network checks: fetch() by default. */
+  edgeHttp?: EdgeHttp;
+  /** The firewall's pipeline, whose stages the dashboard lists: none by default. */
+  pipeline?: InspectionPipeline;
+  /** The trusted-proxy preset of the firewall's VisitorFactory, shown on the Edge page: none by default. */
+  trustedProxy?: string | null;
+  /** How the app was set up, for the System page. */
+  system?: PanelSystemOptions;
+}
+
+/** Where a store the panel was given keeps its data, by its class: Shieldon's in-memory stores are one process's. */
+function storageOf(id: PanelStorage['id'], type: PanelStorage['type'], store: object, config: string): PanelStorage {
+  const constructor = store.constructor as { name?: unknown } | undefined;
+  const name = typeof constructor?.name === 'string' && constructor.name !== '' ? constructor.name : 'unknown';
+
+  return name.startsWith('InMemory')
+    ? // This process's memory, as a cache store is: the System page's words for one process.
+      { id, type: 'cache', store: 'memory', driver: 'memory', table: null, class: null, status: 'single_server', config }
+    : { id, type, store: null, driver: null, table: null, class: name, status: 'custom', config };
 }
 
 /** The SPA's pages besides the dashboard (`getShellPage`'s pattern). */
@@ -234,28 +291,78 @@ export class Panel {
     this.locale = options.locale ?? 'en';
     const appName = options.appName?.trim() ?? '';
     this.appName = appName === '' ? 'Shieldon' : appName;
+    const sessionStore = options.sessions ?? new InMemorySessionStore();
     this.sessions = new Sessions({
-      store: options.sessions ?? new InMemorySessionStore(),
+      store: sessionStore,
       clock,
       cookieName,
       path: this.path,
       lifetimeMinutes: minutes,
       secureCookie: options.secureCookie ?? null,
     });
-    this.auth = new PanelAuth(this.accounts, options.twoFactorPolicy ?? new InMemoryTwoFactorPolicyStore(), clock);
+    const policy = options.twoFactorPolicy ?? new InMemoryTwoFactorPolicyStore();
+    this.auth = new PanelAuth(this.accounts, policy, clock);
 
-    const counter = new WindowCounter(options.counters ?? new InMemoryCounterStore(clock), clock);
+    const counters = options.counters ?? new InMemoryCounterStore(clock);
+    const counter = new WindowCounter(counters, clock);
     const throttle = new LoginThrottle(counter);
     const twoFactor = new TwoFactor(options.accounts, this.secrets, clock, this.appName);
-    const audit = new Audit(options.audit ?? null, clock);
+    const auditStore = options.audit ?? new InMemoryAuditStore();
+    const audit = new Audit(auditStore, clock);
     const authApi = new AuthApi(this.auth, twoFactor, throttle, audit, minutes);
     const accountApi = new AccountApi(this.auth, this.sessions, twoFactor, throttle, audit);
     this.routeThrottle = new RouteThrottle(counter);
+
+    const rules = options.rules ?? new InMemoryRuleRepository(clock);
+    const logs = options.logs ?? new InMemoryLogRepository();
+    const settingsStore = options.settings ?? new InMemorySettingsRepository();
+    const settings = new PanelSettings(
+      settingsStore,
+      options.settingsSecrets ?? new KeyedSecretBox(options.secretKey, 'shieldon settings'),
+      options.staticSettings,
+    );
+    const edge = new PanelEdge(
+      settings,
+      options.edgeState ?? new InMemoryEdgeStateRepository(),
+      options.edgeHttp ?? new FetchEdgeHttp(),
+      options.trustedProxy ?? null,
+    );
+    const logging = options.logs !== undefined;
+    const firewallApi = new FirewallApi({ rules, logs, settings, edge, clock, pipeline: options.pipeline ?? null, logging });
+    const adminApi = new AdminApi(auditStore, this.accounts, policy);
+    const settingsApi = new SettingsApi(settings);
+    const systemApi = new SystemApi({
+      rules,
+      logs,
+      audit: auditStore,
+      settings,
+      edge,
+      policy,
+      accounts: this.accounts,
+      sessions: sessionStore,
+      counters,
+      clock,
+      path: this.path,
+      sessionMinutes: minutes,
+      logging,
+      system: options.system ?? {},
+      storage: options.system?.storage ?? [
+        storageOf('counters', 'cache', counters, 'counters.driver'),
+        storageOf('rules', 'database', rules, 'database.driver'),
+        storageOf('logs', 'database', logs, 'database.driver'),
+        storageOf('settings', 'database', settingsStore, 'database.driver'),
+        { id: 'settings_cache', type: 'cache', store: null, driver: null, table: null, class: null, status: 'uncached', config: 'settings' },
+      ],
+    });
 
     const shell: PanelHandler = ({ req, session, actor }) => this.shell(req, session, actor);
     this.operations = [
       ...authApi.operations(),
       ...accountApi.operations(),
+      ...firewallApi.operations(),
+      ...adminApi.operations(),
+      ...settingsApi.operations(),
+      ...systemApi.operations(),
       operation({ operationId: 'getLoginPage', method: 'GET', path: '/login', auth: 'guest' }, ({ req, session }) =>
         this.shell(req, session, null),
       ),

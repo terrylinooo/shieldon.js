@@ -44,7 +44,7 @@ function streams(input = ''): CliIo & { out: () => string; err: () => string } {
 }
 
 const TABLES =
-  'rules, logs, settings, counters, pool_members, edge_syncs, edge_entries, panel_users, panel_sessions, panel_files';
+  'rules, logs, settings, counters, pool_members, edge_syncs, edge_entries, panel_users, panel_sessions, panel_files, panel_audit';
 
 /** The tables migrate lists, under a prefix. */
 function tables(prefix: string): string {
@@ -96,7 +96,7 @@ describe('shieldon migrate', () => {
       expect(io.out()).toBe(`The tables are ready (sqlite): ${tables('shieldon_')}.\n`);
     }
 
-    expect(await tablesIn(database)).toHaveLength(10);
+    expect(await tablesIn(database)).toHaveLength(11);
   });
 
   it('reads a JSON configuration, --prefix over its prefix, and the variables alone', async () => {
@@ -195,6 +195,7 @@ describe('shieldon admin, on a configuration', () => {
     ).toBe(0);
     expect(list.out()).toContain('ada');
     expect(await tablesIn(database)).toEqual([
+      'shieldon_panel_audit',
       'shieldon_panel_files',
       'shieldon_panel_sessions',
       'shieldon_panel_users',

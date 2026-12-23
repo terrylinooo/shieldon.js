@@ -1,4 +1,8 @@
 import { SystemClock } from '../clock/system-clock.js';
+import { Timestamp } from '../clock/timestamp.js';
+import { AuditActorType } from '../enums/audit-actor-type.js';
+import { AuditEvent } from '../enums/audit-event.js';
+import type { PanelAuditTrail } from '../panel/panel-audit.js';
 import type { ShieldonEnv } from '../config/shieldon-config.js';
 import type { SessionStore } from '../panel/session-store.js';
 import { Role } from '../enums/role.js';
@@ -84,6 +88,8 @@ function when(time: number): string {
  * @internal Not exported from the package root.
  */
 export class AdminCommand {
+  private audit: PanelAuditTrail | null = null;
+
   constructor(
     private readonly args: AdminArgs,
     private readonly prompt: Prompt,
@@ -116,6 +122,7 @@ export class AdminCommand {
           accounts: shieldon.stores.accounts,
           sessions: shieldon.stores.sessions,
           hasher: hasher ?? new PasswordHasher(),
+          audit: shieldon.stores.audit,
         };
         await new PanelSqlSchema(database).create();
       }
@@ -125,6 +132,8 @@ export class AdminCommand {
 
       return 1;
     }
+
+    this.audit = stores.audit;
 
     try {
       const accounts = new Accounts(stores.accounts, stores.hasher, new SystemClock());
@@ -176,6 +185,11 @@ export class AdminCommand {
     }
 
     const account = await accounts.create(username, this.args.name ?? '', password, role);
+    await this.record(AuditEvent.UserCreated, account, null, {
+      name: account.name,
+      role: account.role,
+      permissions: account.permissions.toArray(),
+    });
     this.report.info(`The ${roleName(role)} "${account.username}" is created. Sign in at the panel's /login page.`);
 
     return 0;
@@ -195,6 +209,7 @@ export class AdminCommand {
     }
 
     await accounts.setPassword(account, password);
+    await this.record(AuditEvent.UserPasswordSet, account);
     // Each session keeps a fingerprint of the password hash it signed in
     // with, and the panel ends it once they no longer match: the store
     // emptied here is only the cleanup, for the stores the command sees.
@@ -213,7 +228,9 @@ export class AdminCommand {
       return 1;
     }
 
+    const before = { two_factor: account.twoFactor };
     await accounts.resetTwoFactor(account);
+    await this.record(AuditEvent.UserTwoFactorReset, account, before, { two_factor: false });
     this.report.info(
       `Two-factor authentication of "${account.username}" is off; it can sign in with its password and set it up again.`,
     );
@@ -256,6 +273,28 @@ export class AdminCommand {
     );
 
     return 0;
+  }
+
+  /**
+   * The audit entry of an account change made here (PHP
+   * `AuditTrail::console()`): of the command line, with no address.
+   */
+  private async record(
+    event: AuditEvent,
+    account: Account,
+    before: Record<string, unknown> | null = null,
+    after: Record<string, unknown> | null = null,
+  ): Promise<void> {
+    await this.audit?.record({
+      event,
+      actor: { type: AuditActorType.Console, id: null, name: `shieldon admin ${this.args.task ?? ''}` },
+      target: account.username,
+      before,
+      after,
+      ip: null,
+      userAgent: null,
+      createdAt: Timestamp.of(new SystemClock().now()),
+    });
   }
 
   private async find(accounts: Accounts): Promise<Account | null> {

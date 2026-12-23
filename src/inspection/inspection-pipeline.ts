@@ -42,6 +42,11 @@ export class InspectionPipeline {
     Object.freeze(this);
   }
 
+  /** The stages, in the order they run (the admin panel's dashboard lists them). */
+  list(): readonly Stage[] {
+    return this.stages;
+  }
+
   /**
    * A stage that returns null (or, from plain JavaScript, undefined)
    * passes the visitor on to the next stage.

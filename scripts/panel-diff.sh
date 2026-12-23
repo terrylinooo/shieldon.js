@@ -17,7 +17,10 @@
 # /resources/panel and /scripts, so an archive leaves them out.
 #
 # The PHP repository is $SHIELDON_PHP_DIR, or ../shieldon next to this one.
-# PANEL.md lists what is copied where.
+# PANEL.md lists what is copied where. panel/PORT_CHANGES lists the port's
+# own changes to the copies: --check takes them as they are, and --sync
+# keeps the files under them that the PHP repository does not have (the
+# changed copies it writes again: apply the changes again after a sync).
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -46,6 +49,17 @@ scripts/panel-screenshots.test.mjs scripts/panel-screenshots.test.mjs'
 
 PHP_PATHS=$(printf '%s\n' "$MAP" | cut -d' ' -f1)
 
+# Whether $1 is one of the port's own changes (panel/PORT_CHANGES): the
+# path itself, or a folder holding it.
+intended() {
+  grep -v -e '^#' -e '^$' panel/PORT_CHANGES | while read -r change; do
+    case "$change" in
+      */) case "$1" in "$change"*) echo yes && break ;; esac ;;
+      *) if [ "$1" = "$change" ]; then echo yes && break; fi ;;
+    esac
+  done
+}
+
 # The files of the port's copy at $1 (tracked or not, but not ignored),
 # but the UPSTREAM files, which are the port's own.
 copies() {
@@ -63,12 +77,14 @@ if [ "${1:-}" = '--check' ]; then
   printf '%s\n' "$MAP" | while read -r from to; do
     git -C "$PHP" ls-tree -r --name-only "$UPSTREAM" -- "$from" | while read -r file; do
       copy="$to${file#"$from"}"
+      [ -n "$(intended "$copy")" ] && continue
       git -C "$PHP" show "$UPSTREAM:$file" | cmp -s - "$copy" || echo "differs: $copy"
     done
   done >"$out"
   # And the copy holds no file UPSTREAM does not.
   printf '%s\n' "$MAP" | while read -r from to; do
     copies "$to" | while read -r copy; do
+      [ -n "$(intended "$copy")" ] && continue
       file="$from${copy#"$to"}"
       git -C "$PHP" cat-file -e "$UPSTREAM:$file" 2>/dev/null || echo "not upstream: $copy"
     done
@@ -77,7 +93,7 @@ if [ "${1:-}" = '--check' ]; then
     cat "$out"
     status=1
   else
-    echo "The copies match $UPSTREAM."
+    echo "The copies match $UPSTREAM, but for the port's own changes (panel/PORT_CHANGES)."
   fi
   exit $status
 fi
@@ -96,7 +112,7 @@ if [ "${1:-}" = '--sync' ]; then
     # The files the newer commit no longer has go.
     copies "$to" | while read -r copy; do
       file="$from${copy#"$to"}"
-      git -C "$PHP" cat-file -e "$FULL:$file" 2>/dev/null || rm -f "$copy"
+      git -C "$PHP" cat-file -e "$FULL:$file" 2>/dev/null || [ -n "$(intended "$copy")" ] || rm -f "$copy"
     done
     # Every file it has is written again, executable when it is there.
     git -C "$PHP" ls-tree -r "$FULL" -- "$from" | while read -r mode _type _object file; do
@@ -108,7 +124,8 @@ if [ "${1:-}" = '--sync' ]; then
   done
   printf '%s\n' "$FULL" >contracts/panel/UPSTREAM
   printf '%s %s\n' "$SHORT" "$FULL" >panel/UPSTREAM
-  echo "Copied from $SHORT. Next: take over src/Core/Http/EdgeRanges into src/http/edge-ranges"
+  echo "Copied from $SHORT. Next: apply the port's own changes again (panel/PORT_CHANGES, git diff"
+  echo "shows what the copy undid), take over src/Core/Http/EdgeRanges into src/http/edge-ranges"
   echo "(scripts/panel-diff.sh --stat shows it), read contracts/panel/CHANGELOG.md, run"
   echo "sh scripts/panel-check.sh and the tests, and commit the new build with the copies."
   exit 0

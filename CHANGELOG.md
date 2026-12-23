@@ -257,6 +257,50 @@ The first release: the port of Shieldon 3.x Core, with a middleware for
   `shieldonCli(argv, { config })` runs the command line from the app's own
   script with its MySQL or PostgreSQL connection (without `--sqlite`,
   `--config` or `--prefix`).
+- The admin panel's read-only pages (stage P2a): `getDashboard`,
+  `listRules`, `getRule`, `listLogs`, `listAudit`, `listUsers`,
+  `getSettings`, `getSystem`, `runNetworkChecks` and `getEdge`, as the
+  contract gives them (query checks with Laravel's 422 messages for every
+  rule a parameter breaks, pages of at most 100, ISO 8601 `since` and
+  `until`, each permanent ban's state at the edge firewalls, credentials
+  never sent back).
+  - The audit log: `PanelAuditStore` with `InMemoryAuditStore` (the
+    default) and `SqlAuditStore` (the new `panel_audit` table, created by
+    `migrate()`), `AuditQuery`, `AuditActorType`, and every PHP audit
+    event in `AuditEvent`; the sign-in and account events go there, and
+    so do the changes `shieldon admin` makes (`users.create`,
+    `users.password`, `users.two_factor_reset`, by the command line).
+    `InMemoryAuditStore` keeps the newest 10 000 entries (`capacity`).
+  - New `Panel` options: `rules`, `logs`, `settings`, `staticSettings`,
+    `settingsSecrets`, `edgeState`, `edgeHttp`, `pipeline`,
+    `trustedProxy` and `system` (`PanelSystemOptions`, `PanelStorage`,
+    `PanelVariable`); `Shieldon.panelOptions()` passes the configured
+    stores, the audit log (`ShieldonStores.audit`) and the System page's
+    storage and `SHIELDON_*` variables, and
+    `panelOptions({ pipeline, trustedProxy })` (`ShieldonPanelSetup`) the
+    firewall's pipeline and trusted-proxy preset.
+    `InspectionPipeline.list()` gives the stages in order.
+  - The System page reports this runtime (Node.js, `NODE_ENV`, the
+    `SHIELDON_*` variables, where each kind of data is kept) and the
+    health checks of PHP's `shieldon:doctor` that apply here: each store
+    (accounts, sessions, two-factor policy, rules, logs, audit, edge
+    state) answers a read, the counter store counts, the stored
+    credentials open, and warnings for no Owner yet, counters on one
+    process or one SQLite file, `edge.dry_run` and an edge firewall not
+    synced yet; the network checks ask each listed edge firewall for its
+    list.
+  - The frontend's words for this port: one override module a locale
+    (15) merged over the copied messages, so the System page speaks of
+    Node.js and the app's options, the edge cards and the credential hint
+    of `npx shieldon migrate` and the app's static settings, and the MCP
+    server reads "not available in this port yet"; `panel/PORT_CHANGES`
+    lists the intended differences `scripts/panel-diff.sh --check` takes
+    as they are; the build in `panel/public` is rebuilt.
+  - Every contract case of the served operations replays green (134,
+    56 of them the read-only pages', screens included), and the
+    Dashboard, Rules (both with mobile), Logs, Audit, Users and Settings
+    screenshots match the baselines with 0 pixels apart (System is
+    allow-listed).
 
 ### Changed
 

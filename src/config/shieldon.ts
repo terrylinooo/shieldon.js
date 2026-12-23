@@ -24,6 +24,10 @@ import { SqlAccountStore } from '../panel/sql-account-store.js';
 import { SqlSessionStore } from '../panel/sql-session-store.js';
 import { SqlTwoFactorPolicyStore } from '../panel/sql-two-factor-policy-store.js';
 import type { TwoFactorPolicyStore } from '../panel/two-factor-policy-store.js';
+import { InMemoryAuditStore } from '../panel/in-memory-audit-store.js';
+import type { PanelAuditStore } from '../panel/panel-audit.js';
+import { SqlAuditStore } from '../panel/sql-audit-store.js';
+import type { PanelStorage, PanelVariable } from '../panel/system-api.js';
 import { TemporaryBans } from '../rules/temporary-bans.js';
 import { CacheCounterStore } from '../storage/cache/cache-counter-store.js';
 import { InMemoryCounterStore } from '../storage/in-memory-counter-store.js';
@@ -42,6 +46,7 @@ import { SqlSettingsRepository } from '../storage/sql/sql-settings-repository.js
 import { InvalidConfigError } from './invalid-config.js';
 import {
   resolveShieldonConfig,
+  SHIELDON_ENV,
   type ResolvedShieldonConfig,
   type ShieldonConfig,
   type ShieldonEnv,
@@ -65,6 +70,8 @@ export interface ShieldonStores {
   readonly accounts: AccountStore;
   readonly twoFactorPolicy: TwoFactorPolicyStore;
   readonly sessions: SessionStore;
+  /** The panel's audit log: `panel.audit` when given. */
+  readonly audit: PanelAuditStore;
 }
 
 /** How Shieldon.firewall() builds the Firewall, besides the stores and the clock. */
@@ -83,6 +90,14 @@ export interface ShieldonMiddlewareSetup extends ShieldonFirewallOptions {
 export type ShieldonMiddlewareParts = Required<
   Pick<ShieldonOptions, 'firewall' | 'captcha' | 'resolve' | 'counters' | 'clock'>
 >;
+
+/** What the app gives panelOptions() of its own: what it builds outside the configuration. */
+export interface ShieldonPanelSetup {
+  /** The firewall's pipeline, whose stages the dashboard lists. */
+  pipeline?: InspectionPipeline;
+  /** The trusted-proxy preset of the firewall's VisitorFactory, such as "cloudflare"; none by default. */
+  trustedProxy?: string | null;
+}
 
 /**
  * Everything a configuration says, built: the stores (`stores`), the
@@ -106,12 +121,17 @@ export class Shieldon {
   /** The checked configuration, the panel's secret key included: a private field, so logging or serialising a Shieldon shows neither it nor the connection. */
   readonly #config: ResolvedShieldonConfig;
 
+  /** The environment variables the configuration was read with, for the panel's System page. */
+  readonly #env: ShieldonEnv;
+
   private constructor(
     config: ResolvedShieldonConfig,
+    env: ShieldonEnv,
     database: Database | null,
     private readonly owned: NodeSqliteConnection | null,
   ) {
     this.#config = config;
+    this.#env = env;
     this.database = database;
     this.clock = config.clock ?? new SystemClock();
     this.drivers = Object.freeze({
@@ -134,16 +154,16 @@ export class Shieldon {
     const { driver, path, connection, prefix } = resolved.database;
 
     if (driver === DatabaseDriver.Memory) {
-      return new Shieldon(resolved, null, null);
+      return new Shieldon(resolved, env, null, null);
     }
 
     if (connection !== null) {
-      return new Shieldon(resolved, new Database(connection, prefix), null);
+      return new Shieldon(resolved, env, new Database(connection, prefix), null);
     }
 
     const owned = await NodeSqliteConnection.open(path ?? '');
 
-    return new Shieldon(resolved, new Database(owned, prefix), owned);
+    return new Shieldon(resolved, env, new Database(owned, prefix), owned);
   }
 
   /**
@@ -205,11 +225,14 @@ export class Shieldon {
   /**
    * The panel's options: the configuration's `panel` section over the
    * configured accounts, sessions, two-factor policy and counters. Give
-   * them to shieldonPanelHandler() or shieldonPanelMiddleware().
+   * them to shieldonPanelHandler() or shieldonPanelMiddleware(). `setup`
+   * gives what the app builds itself: the firewall's pipeline, whose
+   * stages the dashboard lists, and the trusted-proxy preset of its
+   * VisitorFactory ("cloudflare"), which the Edge page shows.
    *
    * @throws {InvalidConfigError} when the configuration has no panel.
    */
-  panelOptions(): PanelOptions {
+  panelOptions(setup: ShieldonPanelSetup = {}): PanelOptions {
     const { panel } = this.#config;
 
     if (panel === null) {
@@ -221,12 +244,104 @@ export class Shieldon {
 
     return {
       ...panel,
+      ...(setup.pipeline === undefined ? {} : { pipeline: setup.pipeline }),
+      ...(setup.trustedProxy === undefined ? {} : { trustedProxy: setup.trustedProxy }),
       accounts: this.stores.accounts,
       sessions: this.stores.sessions,
       twoFactorPolicy: this.stores.twoFactorPolicy,
       counters: this.stores.counters,
+      audit: this.stores.audit,
+      rules: this.stores.rules,
+      logs: this.stores.logs,
+      settings: this.stores.settings,
+      edgeState: this.stores.edgeState,
       clock: this.clock,
+      system: {
+        storage: this.storage(),
+        variables: this.variables(),
+        environment: this.#env['NODE_ENV'] ?? null,
+      },
     };
+  }
+
+  /** Where each kind of data is kept, for the panel's System page. */
+  private storage(): PanelStorage[] {
+    const db = this.database;
+    const driver = this.drivers.database;
+    const counters = this.#config.counters;
+    const kept = (id: 'rules' | 'logs' | 'settings'): PanelStorage =>
+      db === null
+        ? {
+            id,
+            type: 'cache',
+            store: 'memory',
+            driver: 'memory',
+            table: null,
+            class: null,
+            status: 'single_server',
+            config: 'database.driver',
+          }
+        : {
+            id,
+            type: 'database',
+            store: driver,
+            driver: db.dialect,
+            table: db.name(id),
+            class: null,
+            status: driver === DatabaseDriver.Sqlite ? 'single_server' : 'database',
+            config: 'database.driver',
+          };
+    const counted: PanelStorage =
+      counters.cache !== null
+        ? {
+            id: 'counters',
+            type: 'cache',
+            store: 'cache',
+            driver: counters.cache.constructor.name,
+            table: null,
+            class: null,
+            status: 'unknown',
+            config: 'counters.cache',
+          }
+        : db === null || counters.driver === StoreDriver.Memory
+          ? {
+              id: 'counters',
+              type: 'cache',
+              store: 'memory',
+              driver: 'memory',
+              table: null,
+              class: null,
+              status: 'single_server',
+              config: 'counters.driver',
+            }
+          : { ...kept('rules'), id: 'counters', table: db.name('counters'), config: 'counters.driver' };
+
+    return [
+      counted,
+      kept('rules'),
+      kept('logs'),
+      kept('settings'),
+      {
+        id: 'settings_cache',
+        type: 'cache',
+        store: null,
+        driver: null,
+        table: null,
+        class: null,
+        status: 'uncached',
+        config: 'settings',
+      },
+    ];
+  }
+
+  /** The SHIELDON_* variables, the secret key only as set or not. */
+  private variables(): PanelVariable[] {
+    return Object.entries(SHIELDON_ENV).map(([name, config]) => ({
+      name,
+      config,
+      value: this.#env[name] ?? null,
+      secret: name === 'SHIELDON_PANEL_SECRET_KEY',
+    }));
   }
 
   /** Close the SQLite file create() opened; an app's own connection is the app's to close. */
@@ -262,6 +377,7 @@ export class Shieldon {
         accounts: new InMemoryAccountStore(),
         twoFactorPolicy: new InMemoryTwoFactorPolicyStore(),
         sessions: sessionStore,
+        audit: config.panel?.audit ?? new InMemoryAuditStore(),
       };
     }
 
@@ -274,6 +390,7 @@ export class Shieldon {
       accounts: new SqlAccountStore(db),
       twoFactorPolicy: new SqlTwoFactorPolicyStore(db),
       sessions: sessionStore,
+      audit: config.panel?.audit ?? new SqlAuditStore(db),
     };
   }
 }

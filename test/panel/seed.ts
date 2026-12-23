@@ -16,12 +16,34 @@ import { Role, roleGrant } from '../../src/enums/role.js';
 import { InMemoryAccountStore } from '../../src/panel/in-memory-account-store.js';
 import { InMemorySessionStore } from '../../src/panel/in-memory-session-store.js';
 import { InMemoryTwoFactorPolicyStore } from '../../src/panel/in-memory-two-factor-policy-store.js';
-import type { PanelAuditEntry, PanelAuditTrail } from '../../src/panel/panel-audit.js';
+import { Component } from '../../src/components/component.js';
+import { ComponentStage } from '../../src/components/component-stage.js';
+import { EdgeSyncResult } from '../../src/edge/edge-sync-result.js';
+import { Action } from '../../src/enums/action.js';
+import { AuditActorType } from '../../src/enums/audit-actor-type.js';
+import { AuditEvent } from '../../src/enums/audit-event.js';
+import { Reason } from '../../src/enums/reason.js';
+import { RuleType } from '../../src/enums/rule-type.js';
+import type { Stage } from '../../src/inspection/stage.js';
+import { InspectionPipeline } from '../../src/inspection/inspection-pipeline.js';
+import { LogEntry } from '../../src/logs/log-entry.js';
+import { AuditQuery } from '../../src/panel/audit-query.js';
+import { InMemoryAuditStore } from '../../src/panel/in-memory-audit-store.js';
+import type { PanelAuditRecord } from '../../src/panel/panel-audit.js';
+import { KeyedSecretBox } from '../../src/panel/keyed-secret-box.js';
 import { Panel, type PanelOptions } from '../../src/panel/panel.js';
 import { PasswordHasher } from '../../src/panel/password-hasher.js';
-import { isoTime } from '../../src/panel/replies.js';
+import { BuiltinStages } from '../../src/pipeline/builtin-stages.js';
+import { Rule } from '../../src/rules/rule.js';
 import { InMemoryCounterStore } from '../../src/storage/in-memory-counter-store.js';
+import { InMemoryEdgeStateRepository } from '../../src/storage/in-memory-edge-state-repository.js';
+import { InMemoryLogRepository } from '../../src/storage/in-memory-log-repository.js';
+import { InMemoryRuleRepository } from '../../src/storage/in-memory-rule-repository.js';
+import { InMemorySettingsRepository } from '../../src/storage/in-memory-settings-repository.js';
+import { SettingsSchema } from '../../src/settings/settings-schema.js';
+import { SettingType } from '../../src/enums/setting-type.js';
 import { enumCases, enumTryFrom } from '../../src/support/enum.js';
+import { FakeCloudflare } from '../fakes/fake-cloudflare.js';
 
 const contract = fileURLToPath(new URL('../../contracts/panel/', import.meta.url));
 
@@ -39,12 +61,66 @@ export interface SeedUser {
   updated_at: string;
 }
 
+export interface SeedRule {
+  ip: string;
+  type: string;
+  reason: string;
+  created_at: string;
+  expires_at: string | null;
+  attempts: number;
+  last_attempt_at: string | null;
+}
+
+export interface SeedLog {
+  id: number;
+  ip: string;
+  action: string;
+  reason: string | null;
+  detail: string | null;
+  method: string;
+  path: string;
+  user_agent: string;
+  occurred_at: string;
+}
+
+export interface SeedAudit {
+  id: number;
+  actor: { type: string; id: string | null; name: string };
+  event: string;
+  target: string | null;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  ip: string | null;
+  user_agent: string | null;
+  created_at: string;
+}
+
+export interface SeedSync {
+  name: string;
+  provider: string;
+  synced_at: string;
+  added: number;
+  removed: number;
+  unchanged: number;
+  duplicates: number;
+  over_cap: number;
+  excluded: Record<string, number>;
+  error: string | null;
+  held: string[] | null;
+}
+
 export interface Seed {
   now: string;
   client: { ip: string; user_agent: string };
   users: SeedUser[];
   two_factor_policy: string[];
-  audit: unknown[];
+  rules: SeedRule[];
+  logs: SeedLog[];
+  audit: SeedAudit[];
+  components: unknown[];
+  pipeline: { order: string[]; disabled: string[]; enabled: string[] };
+  settings: Record<string, unknown>;
+  edge: { syncs: SeedSync[]; cloudflare: { items: string[] } };
 }
 
 /** The seed, read afresh: a case may not change what the next one loads. */
@@ -59,42 +135,78 @@ export function seconds(time: string): number {
   return Date.parse(time) / 1000;
 }
 
-/** An audit trail that keeps its entries, numbered after the seed's (27): the next is 28. */
-export class RecordingAuditTrail implements PanelAuditTrail {
-  readonly entries: (PanelAuditEntry & { id: number })[] = [];
-
-  constructor(private readonly firstId: number) {}
-
-  record(entry: PanelAuditEntry): Promise<void> {
-    this.entries.push({ ...entry, id: this.firstId + this.entries.length });
-
-    return Promise.resolve();
-  }
-
-  /** The newest first, as the contract's `AuditEntry` (GET /api/audit). */
-  json(): Record<string, unknown>[] {
-    return [...this.entries].reverse().map((entry) => ({
-      id: entry.id,
-      actor: entry.actor,
-      event: entry.event,
-      resource: entry.event.split('.')[0],
-      target: entry.target,
-      before: entry.before,
-      after: entry.after,
-      ip: entry.ip,
-      user_agent: entry.userAgent,
-      created_at: isoTime(entry.createdAt),
-    }));
-  }
-}
-
 export interface SeededPanel {
   panel: Panel;
   seed: Seed;
   clock: FrozenClock;
   accounts: InMemoryAccountStore;
   sessions: InMemorySessionStore;
-  audit: RecordingAuditTrail;
+  audit: InMemoryAuditStore;
+  rules: InMemoryRuleRepository;
+  logs: InMemoryLogRepository;
+  settings: InMemorySettingsRepository;
+  edgeState: InMemoryEdgeStateRepository;
+  cloudflare: FakeCloudflare;
+}
+
+/** The audit entries recorded after the seed's (27), oldest first. */
+export async function recorded(seeded: { audit: InMemoryAuditStore; seed: Seed }): Promise<PanelAuditRecord[]> {
+  const all = await seeded.audit.query(new AuditQuery({ limit: 1000 }));
+
+  return all.filter((record) => record.id > seeded.seed.audit.length).reverse();
+}
+
+/** A contract time as a Date. */
+function at(time: string): Date {
+  return new Date(Date.parse(time));
+}
+
+/**
+ * The seed's pipeline: its order, the stages switched off left out, the
+ * components that are on. The built-in stages are not built (the seed has
+ * no visitor to inspect): the dashboard reads only their classes.
+ */
+function seedPipeline(seed: Seed): InspectionPipeline {
+  const components = new Map(seed.components.map((data, index) => {
+    const component = Component.fromArray(data, (data as { id?: number }).id ?? index + 1);
+
+    return [component.stageId(), new ComponentStage(component)] as const;
+  }));
+  const builtins = new Map(
+    BuiltinStages.CLASSES.map((stage) => [stage.describe().id, Object.create(stage.prototype) as Stage] as const),
+  );
+  const stages: Stage[] = [];
+
+  for (const id of seed.pipeline.order) {
+    const component = components.get(id);
+    const builtin = builtins.get(id);
+
+    if (seed.pipeline.disabled.includes(id)) {
+      continue;
+    }
+
+    if (component !== undefined && seed.pipeline.enabled.includes(id)) {
+      stages.push(component);
+    } else if (builtin !== undefined) {
+      stages.push(builtin);
+    }
+  }
+
+  return new InspectionPipeline(stages);
+}
+
+/** The seed's settings as stored: each credential sealed, as UpdateSettings stores it. */
+function storedSettings(seed: Seed, box: KeyedSecretBox): Map<string, unknown> {
+  const schema = SettingsSchema.defaults();
+  const stored = new Map<string, unknown>();
+
+  for (const [key, value] of Object.entries(seed.settings)) {
+    const secret = schema.has(key) && schema.setting(key).type === SettingType.Secret && typeof value === 'string';
+
+    stored.set(key, secret ? box.seal(value) : value);
+  }
+
+  return stored;
 }
 
 /**
@@ -108,7 +220,13 @@ export async function loadSeed(options: Partial<PanelOptions> = {}): Promise<See
   const accounts = new InMemoryAccountStore();
   const sessions = new InMemorySessionStore();
   const hasher = new PasswordHasher({ iterations: 10 });
-  const audit = new RecordingAuditTrail(seed.audit.length + 1);
+  const audit = new InMemoryAuditStore();
+  const rules = new InMemoryRuleRepository(clock);
+  const logs = new InMemoryLogRepository();
+  const settings = new InMemorySettingsRepository();
+  const edgeState = new InMemoryEdgeStateRepository();
+  const cloudflare = new FakeCloudflare();
+  const settingsSecrets = new KeyedSecretBox(SEED_SECRET, 'shieldon settings');
   const policy = new InMemoryTwoFactorPolicyStore(
     enumCases(Role).filter((role) => seed.two_factor_policy.includes(role)),
   );
@@ -121,8 +239,77 @@ export async function loadSeed(options: Partial<PanelOptions> = {}): Promise<See
     twoFactorPolicy: policy,
     counters: new InMemoryCounterStore(clock),
     audit,
+    rules,
+    logs,
+    settings,
+    settingsSecrets,
+    edgeState,
+    edgeHttp: cloudflare,
+    pipeline: seedPipeline(seed),
     ...options,
   });
+
+  for (const rule of seed.rules) {
+    await rules.save(
+      new Rule(
+        rule.ip,
+        enumTryFrom(RuleType, rule.type) ?? RuleType.Deny,
+        enumTryFrom(Reason, rule.reason) ?? Reason.ManualBan,
+        at(rule.created_at),
+        rule.expires_at === null ? null : at(rule.expires_at),
+        rule.attempts,
+        rule.last_attempt_at === null ? null : at(rule.last_attempt_at),
+      ),
+    );
+  }
+
+  for (const entry of [...seed.logs].sort((a, b) => a.id - b.id)) {
+    await logs.append(
+      new LogEntry(entry.ip, enumTryFrom(Action, entry.action) ?? Action.Deny, enumTryFrom(Reason, entry.reason) ?? null, at(entry.occurred_at), {
+        detail: entry.detail,
+        method: entry.method,
+        path: entry.path,
+        userAgent: entry.user_agent,
+      }),
+    );
+  }
+
+  for (const entry of [...seed.audit].sort((a, b) => a.id - b.id)) {
+    await audit.record({
+      actor: {
+        type: enumTryFrom(AuditActorType, entry.actor.type) ?? AuditActorType.Console,
+        id: entry.actor.id,
+        name: entry.actor.name,
+      },
+      event: enumTryFrom(AuditEvent, entry.event) ?? AuditEvent.Login,
+      target: entry.target,
+      before: entry.before,
+      after: entry.after,
+      ip: entry.ip,
+      userAgent: entry.user_agent,
+      createdAt: seconds(entry.created_at),
+    });
+  }
+
+  await settings.put(storedSettings(seed, settingsSecrets));
+
+  for (const sync of seed.edge.syncs) {
+    await edgeState.record(
+      new EdgeSyncResult(sync.name, sync.provider, false, {
+        added: sync.added,
+        removed: sync.removed,
+        unchanged: sync.unchanged,
+        duplicates: sync.duplicates,
+        overCap: sync.over_cap,
+        excluded: sync.excluded,
+        error: sync.error,
+        held: sync.held,
+      }),
+      at(sync.synced_at),
+    );
+  }
+
+  cloudflare.seed(seed.edge.cloudflare.items);
 
   for (const user of seed.users) {
     const role = enumTryFrom(Role, user.role) ?? Role.Viewer;
@@ -159,5 +346,5 @@ export async function loadSeed(options: Partial<PanelOptions> = {}): Promise<See
     }
   }
 
-  return { panel, seed, clock, accounts, sessions, audit };
+  return { panel, seed, clock, accounts, sessions, audit, rules, logs, settings, edgeState, cloudflare };
 }

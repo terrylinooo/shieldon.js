@@ -78,7 +78,7 @@ describe('the README example of the storage configuration', () => {
     const connection = await NodeSqliteConnection.open(file);
     expect(
       await connection.all("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name LIKE 'shieldon_%'"),
-    ).toEqual([{ n: 10 }]);
+    ).toEqual([{ n: 11 }]);
     await connection.close();
   });
 });

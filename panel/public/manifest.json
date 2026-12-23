@@ -4,7 +4,7 @@
     "src": "src/assets/shieldon-logo.svg"
   },
   "src/main.tsx": {
-    "file": "assets/main-B3xcYvt1.js",
+    "file": "assets/main-Bs0BDEQn.js",
     "name": "main",
     "src": "src/main.tsx",
     "isEntry": true,
@@ -12,14 +12,14 @@
       "src/pages/ApiDocsPage.tsx"
     ],
     "css": [
-      "assets/main-DWlcEMq3.css"
+      "assets/main-D_EcQi_6.css"
     ],
     "assets": [
       "assets/shieldon-logo-nL8JFz3E.svg"
     ]
   },
   "src/pages/ApiDocsPage.tsx": {
-    "file": "assets/ApiDocsPage-DSv89Fxu.js",
+    "file": "assets/ApiDocsPage-DEr_heto.js",
     "name": "ApiDocsPage",
     "src": "src/pages/ApiDocsPage.tsx",
     "isDynamicEntry": true,

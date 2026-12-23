@@ -28,6 +28,12 @@ const cases = readdirSync(join(contract, 'cases'))
 
 const replayed = cases.filter((item) => item.later.length === 0);
 
+/** How many cases replay whole. */
+const REPLAYED = 134;
+
+/** How many of them are the read-only pages' cases, screens included. */
+const IN_SCOPE = 56;
+
 /**
  * The skipped cases of a served operation, replayed up to their first
  * step that calls a later operation: each step before it is compared as
@@ -48,23 +54,41 @@ const partial = cases
 const SKIPPED: Readonly<Record<string, readonly string[]>> = {
   confirmPassword: ['createUser'],
   'disableTwoFactor--required': ['updateTwoFactorPolicy'],
-  'getShellHome--screen-dashboard': ['getDashboard', 'getEdge'],
   'getShellPage--screen-api-docs': ['getApiDocs', 'getRestOpenApi'],
   'getShellPage--screen-api-keys': ['listApiKeys'],
   'getShellPage--screen-approvals': ['listApprovals'],
-  'getShellPage--screen-audit': ['listAudit'],
-  'getShellPage--screen-components': ['getPipeline', 'getProbes', 'getSettings'],
-  'getShellPage--screen-edge': ['getEdge', 'listEdgeRanges', 'getSettings'],
+  'getShellPage--screen-components': ['getPipeline', 'getProbes'],
+  'getShellPage--screen-edge': ['listEdgeRanges'],
   'getShellPage--screen-edge-blocklist': ['getEdgeBlocklist'],
   'getShellPage--screen-edge-ranges': ['getEdgeRanges'],
-  'getShellPage--screen-logs': ['listLogs'],
-  'getShellPage--screen-rules': ['listRules'],
-  'getShellPage--screen-settings': ['getSettings'],
-  'getShellPage--screen-system': ['getSystem'],
-  'getShellPage--screen-users': ['listUsers'],
-  logout: ['getDashboard'],
-  'verifyTwoFactor--recovery-code': ['listAudit'],
 };
+
+/**
+ * The operations of the read-only pages (P2a), with the screen cases that
+ * load them: each of their cases must replay, none may wait.
+ */
+const READ_ONLY = [
+  'getDashboard',
+  'listRules',
+  'getRule',
+  'listLogs',
+  'listAudit',
+  'listUsers',
+  'getSettings',
+  'getSystem',
+  'runNetworkChecks',
+  'getEdge',
+];
+
+const READ_ONLY_SCREENS = [
+  'getShellHome--screen-dashboard',
+  'getShellPage--screen-rules',
+  'getShellPage--screen-logs',
+  'getShellPage--screen-audit',
+  'getShellPage--screen-users',
+  'getShellPage--screen-settings',
+  'getShellPage--screen-system',
+];
 
 describe('the contract cases', () => {
   it('replays every case of the operations served here, but those listed as waiting for a later one', () => {
@@ -75,11 +99,24 @@ describe('the contract cases', () => {
     );
 
     expect(skipped).toEqual(SKIPPED);
-    // The login page, the shell, the logo, signing in, sudo mode and the account, screens included.
-    expect(replayed).toHaveLength(76);
+    // The login page, the shell, the logo, signing in, sudo mode, the account, and the read-only pages, screens included.
+    expect(replayed).toHaveLength(REPLAYED);
     expect(replayed.map((item) => item.name)).toEqual(
-      expect.arrayContaining(['getLoginPage--screen-login', 'getShellPage--screen-account', 'verifyTwoFactor']),
+      expect.arrayContaining(['getLoginPage--screen-login', 'getShellPage--screen-account', 'verifyTwoFactor', ...READ_ONLY_SCREENS]),
     );
+  });
+
+  it('serves every read-only operation, and skips none of their cases', () => {
+    for (const operationId of READ_ONLY) {
+      expect(served.has(operationId), operationId).toBe(true);
+    }
+
+    const inScope = cases.filter(
+      (item) => READ_ONLY.includes(item.recorded.operationId) || READ_ONLY_SCREENS.includes(item.name),
+    );
+
+    expect(inScope.filter((item) => item.later.length > 0).map((item) => item.name)).toEqual([]);
+    expect(inScope).toHaveLength(IN_SCOPE);
   });
 
   for (const { name, recorded } of replayed) {
@@ -95,22 +132,13 @@ describe('the contract cases', () => {
  */
 const PARTIAL: Readonly<Record<string, number>> = {
   confirmPassword: 1,
-  'getShellHome--screen-dashboard': 2,
   'getShellPage--screen-api-docs': 2,
   'getShellPage--screen-api-keys': 2,
   'getShellPage--screen-approvals': 2,
-  'getShellPage--screen-audit': 2,
   'getShellPage--screen-components': 2,
-  'getShellPage--screen-edge': 2,
+  'getShellPage--screen-edge': 3,
   'getShellPage--screen-edge-blocklist': 2,
   'getShellPage--screen-edge-ranges': 2,
-  'getShellPage--screen-logs': 2,
-  'getShellPage--screen-rules': 2,
-  'getShellPage--screen-settings': 2,
-  'getShellPage--screen-system': 2,
-  'getShellPage--screen-users': 2,
-  logout: 1,
-  'verifyTwoFactor--recovery-code': 2,
 };
 
 describe('the contract cases waiting for a later operation, up to its first step', () => {

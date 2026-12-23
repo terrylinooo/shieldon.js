@@ -1,7 +1,7 @@
 import { Dialect, dialectQuote } from '../enums/dialect.js';
 import type { Database } from '../storage/sql/database.js';
 
-const TABLES = Object.freeze(['panel_users', 'panel_sessions', 'panel_files'] as const);
+const TABLES = Object.freeze(['panel_users', 'panel_sessions', 'panel_files', 'panel_audit'] as const);
 
 /** The tables of the panel's SQL stores: one of PanelSqlSchema.TABLES. */
 export type PanelTable = (typeof TABLES)[number];
@@ -21,9 +21,10 @@ export function panelTable(db: Database, table: PanelTable, suffix = ''): string
 /**
  * Creates and drops the tables of the panel's SQL stores, beside the
  * firewall's (SqlSchema) and with the same table prefix:
- * `panel_users` (SqlAccountStore), `panel_sessions` (SqlSessionStore)
- * and `panel_files` (SqlTwoFactorPolicyStore: small named documents, as
- * the PHP package's `shieldon_files`). They are this package's own: the
+ * `panel_users` (SqlAccountStore), `panel_sessions` (SqlSessionStore),
+ * `panel_files` (SqlTwoFactorPolicyStore: small named documents, as the
+ * PHP package's `shieldon_files`) and `panel_audit` (SqlAuditStore, the
+ * audit log, as `shieldon_audit`). They are this package's own: the
  * PHP package keeps its accounts in `users`, which this one never reads.
  *
  * Every statement is idempotent, so create() can run on each deploy.
@@ -105,6 +106,24 @@ export class PanelSqlSchema {
           `updated_at ${bigint} NOT NULL`,
         ],
         [],
+      ),
+      ...this.table(
+        'panel_audit',
+        [
+          id,
+          'actor_type VARCHAR(16) NOT NULL',
+          'actor_id VARCHAR(64) NULL',
+          'actor_name VARCHAR(191) NOT NULL',
+          `event VARCHAR(64)${binary} NOT NULL`,
+          `resource VARCHAR(32)${binary} NOT NULL`,
+          'target VARCHAR(255) NULL',
+          'before_json TEXT NULL',
+          'after_json TEXT NULL',
+          'ip VARCHAR(45) NULL',
+          'user_agent VARCHAR(512) NULL',
+          `created_at ${bigint} NOT NULL`,
+        ],
+        [['_created_at_index', ['created_at'], false]],
       ),
     ];
   }

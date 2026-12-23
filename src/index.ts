@@ -297,6 +297,7 @@ export { AccessResource, accessResourceActions, accessResourcePermission } from 
 export { AlertKind, alertKindFromEvent } from './enums/alert-kind.js';
 export { Action } from './enums/action.js';
 export { AwsWafScope } from './enums/aws-waf-scope.js';
+export { AuditActorType } from './enums/audit-actor-type.js';
 export { AuditEvent } from './enums/audit-event.js';
 export { AzureMatchVariable } from './enums/azure-match-variable.js';
 export { AzureWafPolicyType } from './enums/azure-waf-policy-type.js';
@@ -334,7 +335,17 @@ export {
 export type { AccountStore, NewAccount, StoredTwoFactor } from './panel/account-store.js';
 export type { LogoStore } from './panel/logo-store.js';
 export type { SessionStore, StoredSession } from './panel/session-store.js';
-export type { PanelAuditActor, PanelAuditEntry, PanelAuditTrail } from './panel/panel-audit.js';
+export type {
+  PanelAuditActor,
+  PanelAuditEntry,
+  PanelAuditRecord,
+  PanelAuditStore,
+  PanelAuditTrail,
+} from './panel/panel-audit.js';
+export { AuditQuery, type AuditQueryOptions } from './panel/audit-query.js';
+export { InMemoryAuditStore } from './panel/in-memory-audit-store.js';
+export { SqlAuditStore } from './panel/sql-audit-store.js';
+export type { PanelStorage, PanelSystemOptions, PanelVariable } from './panel/system-api.js';
 export type { TwoFactorPolicyStore } from './panel/two-factor-policy-store.js';
 export { Account, type AccountData } from './panel/account.js';
 export { AccountError, Accounts } from './panel/accounts.js';
@@ -359,6 +370,7 @@ export {
   Shieldon,
   type ShieldonDrivers,
   type ShieldonFirewallOptions,
+  type ShieldonPanelSetup,
   type ShieldonMiddlewareParts,
   type ShieldonMiddlewareSetup,
   type ShieldonStores,

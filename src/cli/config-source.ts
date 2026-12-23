@@ -6,6 +6,7 @@ import { Shieldon } from '../config/shieldon.js';
 import { readShieldonConfigFile, type ShieldonConfig, type ShieldonEnv } from '../config/shieldon-config.js';
 import type { AccountStore } from '../panel/account-store.js';
 import type { SessionStore } from '../panel/session-store.js';
+import type { PanelAuditTrail } from '../panel/panel-audit.js';
 import { PasswordHasher } from '../panel/password-hasher.js';
 import type { Database } from '../storage/sql/database.js';
 
@@ -24,6 +25,8 @@ export interface PanelStores {
   accounts: AccountStore;
   sessions: SessionStore | null;
   hasher: PasswordHasher;
+  /** Where the command's account changes are recorded: the audit log of the configuration, or the module's `audit`. */
+  audit: PanelAuditTrail | null;
 }
 
 /** A configuration the command opened, or the stores of a module of the panel's options. */
@@ -65,6 +68,10 @@ async function fromModule(file: string, prefix: string | undefined): Promise<Sou
       accounts: accounts as AccountStore,
       sessions: (options['sessions'] as SessionStore | undefined) ?? null,
       hasher: options['hasher'] instanceof PasswordHasher ? options['hasher'] : new PasswordHasher(),
+      audit:
+        typeof (options['audit'] as Partial<PanelAuditTrail> | undefined)?.record === 'function'
+          ? (options['audit'] as PanelAuditTrail)
+          : null,
     },
   };
 }

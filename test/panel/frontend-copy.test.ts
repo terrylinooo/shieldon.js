@@ -61,12 +61,24 @@ describe('the copied frontend and contract', () => {
     expect(readFileSync(join(root, 'src/cli/bin.ts'), 'utf8').startsWith('#!/usr/bin/env node\n')).toBe(true);
   });
 
-  it.runIf(hasPhp)('match the PHP repository at that commit, byte for byte', () => {
+  it("list the port's own changes, each a path that is there", () => {
+    const changes = readFileSync(join(root, 'panel/PORT_CHANGES'), 'utf8')
+      .split('\n')
+      .filter((line) => line !== '' && !line.startsWith('#'));
+
+    expect(changes.length).toBeGreaterThan(0);
+
+    for (const change of changes) {
+      expect(existsSync(join(root, change)), change).toBe(true);
+    }
+  });
+
+  it.runIf(hasPhp)('match the PHP repository at that commit, byte for byte, but for the port\'s own changes', () => {
     const output = execFileSync('sh', [join(root, 'scripts/panel-diff.sh'), '--check'], {
       env: { ...process.env, SHIELDON_PHP_DIR: phpRoot },
       encoding: 'utf8',
     });
 
-    expect(output).toBe(`The copies match ${upstream.trim()}.\n`);
+    expect(output).toBe(`The copies match ${upstream.trim()}, but for the port's own changes (panel/PORT_CHANGES).\n`);
   }, 60_000);
 });

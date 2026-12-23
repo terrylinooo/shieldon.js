@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { Clock } from '../contracts/clock.js';
 import { Timestamp } from '../clock/timestamp.js';
+import { AuditActorType } from '../enums/audit-actor-type.js';
 import type { AuditEvent } from '../enums/audit-event.js';
 import { LogicError } from '../errors.js';
 import type { Account } from './account.js';
@@ -55,28 +56,24 @@ export interface AuditDetails {
 }
 
 /**
- * The panel's side of its audit trail (PHP `AuditTrail::record()`): the
+ * The panel's side of its audit log (PHP `AuditTrail::record()`): the
  * entry of an event, with the request's address and User-Agent, sent to
- * the `audit` option's trail, or nowhere without one.
+ * the `audit` option's store.
  *
  * @internal Not exported from the package root.
  */
 export class Audit {
   constructor(
-    private readonly trail: PanelAuditTrail | null,
+    private readonly trail: PanelAuditTrail,
     private readonly clock: Clock,
   ) {}
 
   async record(context: PanelContext, event: AuditEvent, details: AuditDetails = {}): Promise<void> {
-    if (this.trail === null) {
-      return;
-    }
-
     const account = details.actor === undefined ? (context.actor?.account ?? null) : details.actor;
     const actor: PanelAuditActor =
       account === null
-        ? { type: 'guest', id: null, name: 'guest' }
-        : { type: 'account', id: String(account.id), name: account.username };
+        ? { type: AuditActorType.Guest, id: null, name: 'guest' }
+        : { type: AuditActorType.Account, id: String(account.id), name: account.username };
 
     await this.trail.record({
       event,

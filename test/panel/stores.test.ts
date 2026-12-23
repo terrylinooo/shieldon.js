@@ -577,20 +577,23 @@ describe('PanelSqlSchema', () => {
   it('writes MySQL tables with their indexes inline', () => {
     const statements = new PanelSqlSchema(new Database(new RecordingConnection(Dialect.MySql), 'app_')).statements();
 
-    expect(statements).toHaveLength(3);
+    expect(statements).toHaveLength(4);
     expect(statements[0]).toContain('CREATE TABLE IF NOT EXISTS `app_panel_users`');
     expect(statements[0]).toContain('UNIQUE KEY `app_panel_users_username_unique` (username)');
     expect(statements[1]).toContain('id CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY');
     expect(statements[1]).toContain('KEY `app_panel_sessions_expires_at_index` (expires_at)');
     expect(statements[2]).toContain('name VARCHAR(191) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY');
     expect(statements[2]).toContain('content MEDIUMTEXT NOT NULL');
+    expect(statements[3]).toContain('id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY');
+    expect(statements[3]).toContain('event VARCHAR(64) NOT NULL');
+    expect(statements[3]).toContain('KEY `app_panel_audit_created_at_index` (created_at)');
     expect(statements.every((sql) => sql.endsWith('ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin'))).toBe(true);
   });
 
   it('writes PostgreSQL tables with BIGINT times, a byte collation and separate indexes', () => {
     const statements = new PanelSqlSchema(new Database(new RecordingConnection(Dialect.PostgreSql), '')).statements();
 
-    expect(statements).toHaveLength(6);
+    expect(statements).toHaveLength(8);
     expect(statements[0]).toContain('id BIGSERIAL PRIMARY KEY');
     expect(statements[0]).toContain('username VARCHAR(64) COLLATE "C" NOT NULL');
     expect(statements[0]).toContain('created_at BIGINT NOT NULL');
@@ -598,5 +601,8 @@ describe('PanelSqlSchema', () => {
     expect(statements[4]).toBe('CREATE INDEX IF NOT EXISTS "panel_sessions_expires_at_index" ON "panel_sessions" (expires_at)');
     expect(statements[5]).toContain('name VARCHAR(191) COLLATE "C" NOT NULL PRIMARY KEY');
     expect(statements[5]).toContain('content TEXT NOT NULL');
+    expect(statements[6]).toContain('id BIGSERIAL PRIMARY KEY');
+    expect(statements[6]).toContain('actor_name VARCHAR(191) NOT NULL');
+    expect(statements[7]).toBe('CREATE INDEX IF NOT EXISTS "panel_audit_created_at_index" ON "panel_audit" (created_at)');
   });
 });

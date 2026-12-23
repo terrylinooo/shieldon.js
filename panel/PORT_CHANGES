@@ -1,0 +1,17 @@
+# The port's own changes to the copies (PANEL.md, "Intended differences"):
+# scripts/panel-diff.sh --check takes these paths as they are here, and
+# --sync keeps the files under them that the PHP repository does not have.
+# One path a line; a path ending in "/" is a folder.
+
+# The frontend's words for this port, merged over the copied messages,
+# and the copied tests that read them.
+panel/resources/panel/src/i18n/index.tsx
+panel/resources/panel/src/i18n/port/
+panel/resources/panel/test/apikeys.test.tsx
+panel/resources/panel/test/edge.test.tsx
+panel/resources/panel/test/edgepage.test.tsx
+panel/resources/panel/test/logo.test.tsx
+panel/resources/panel/test/system.test.tsx
+
+# The build of that frontend (scripts/panel-check.sh builds it again).
+panel/public/

@@ -100,7 +100,7 @@ describe('EdgePage', () => {
       'The most recent bans first; keep it within the provider’s limit. · Config value: 1000 · From 1 to 1000000.',
     );
     expect(within(general).getByText('Cloudflare', { selector: 'p' })).toBeInTheDocument();
-    expect(within(general).getByText('None: Laravel’s TrustProxies decides the client IP.')).toBeInTheDocument();
+    expect(within(general).getByText('None: the trusted proxies given to the firewall decide the client IP.')).toBeInTheDocument();
     // Settings that are not the edge's stay on the Settings page.
     expect(screen.queryByRole('checkbox', { name: 'Deny every address not allowed' })).not.toBeInTheDocument();
 
@@ -135,7 +135,7 @@ describe('EdgePage', () => {
     expect(within(cloudflare).getByText('from config')).toBeInTheDocument();
     expect(within(cloudflare).getByRole('textbox', { name: 'Account ID' })).toHaveValue('0123456789abcdef0123456789abcdef');
     // The token comes from .env: the panel did not encrypt it, a new one it would.
-    expect(within(cloudflare).getByText(/Comes from \.env or config\/shieldon\.php, not stored here\./)).toBeInTheDocument();
+    expect(within(cloudflare).getByText(/Comes from the static settings the app gives, not stored here\./)).toBeInTheDocument();
     expect(within(cloudflare).queryByText(/^Write-only/)).not.toBeInTheDocument();
   });
 
