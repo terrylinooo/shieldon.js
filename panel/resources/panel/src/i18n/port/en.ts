@@ -1,9 +1,10 @@
 /*
  * This port's words over the copied messages (PANEL.md, "Intended
- * differences"): the System page and the hints it shows speak of Node.js,
- * the app's options and this port, not of PHP, Laravel, .env or artisan;
- * the Rule components page and the Edge pages' hidden hints speak of the
- * app's pipeline and static settings, not of config/shieldon.php.
+ * differences"): every key the contract lists as speaking of the PHP
+ * package (contracts/panel/README.md, "The frontend's own words"), and a
+ * few more of the System page, speak of Node.js, the app's options, its
+ * static settings and pipeline, and this port's commands, not of PHP,
+ * Laravel, .env, config/shieldon.php or artisan.
  */
 import type { PortMessages } from './types';
 
@@ -17,7 +18,7 @@ export default {
   'system.storage.hint.single_server': 'Fine on a single server running one process. With several processes, or behind a load balancer, each counts on its own, and requests spread over the servers slip under the limits: use a database server or a shared cache.',
   'system.storage.custom': 'The app\'s own store, given in place of Shieldon\'s:',
   'mcp.notInstalledHint': 'The MCP server is not available in this port yet.',
-  'logo.configured': 'Set in the app\'s panel options',
+  'logo.configured': 'Set by the app',
   'edge.unreadable': 'The sync state cannot be read. Run "npx shieldon migrate".',
   'secret.hintConfig': 'Comes from the static settings the app gives, not stored here. A value entered here is stored encrypted and never shown again.',
   'system.storage.hint.uncached': 'Every request reads the stored settings, with no cached copy: it works, at the cost of one read a request.',
@@ -31,4 +32,40 @@ export default {
   'probes.intro': 'The groups and their patterns ship with Shieldon; the app’s static settings can replace them (probes.catalogue) or add to them (probes.extra). Switch groups off, and add your own patterns and exceptions, in the options above; a group a later release adds is on. A route of your app wins over a pattern, but a single-page app or a catch-all route answers every path: list the paths it really serves as exceptions.',
   'blocklist.keepBanNote': 'never_block is then kept in the database with the whole list in force, so a later change to the app’s static settings applies only after “Use config value” on the Edge firewalls page.',
   'ranges.manualList': '{edge} publishes its list at a new address every week: edit it below.',
+  'edgePage.intro': 'Push permanent bans to Cloudflare, AWS WAF, Google Cloud Armor or Azure WAF. A value saved here replaces the one in the app’s static settings from the next sync; “Use config value” brings that one back.',
+  'edgePage.proxyNone': 'None: the firewall’s VisitorFactory decides the client IP.',
+  'edgePage.proxyHint': 'Set in the app’s configuration (trustedProxies.preset, or SHIELDON_TRUSTED_PROXY_PRESET), not here; the firewall and this page read the same value. A wrong value would give every visitor the edge’s address.',
+  'help.edge.sync_on_change': 'Otherwise only the scheduled SyncEdge pushes changes.',
+  'help.edge.skip_trusted_bots': 'Crawlers the “Trusted crawlers” stage verified, such as Googlebot.',
+  'help.edge.providers.google.credentials': 'The JSON key of a service account with only networksecurity.addressGroups.get, .update and networksecurity.operations.get. A path to the key file can only be set in the app’s static settings.',
+  'ranges.intro': 'The ranges Shieldon ships, or the fresher copy the app writes with EdgeRanges.write() to the directory it loads them from: each server reads its own copy when it starts.',
+  'settings.intro': 'Changes apply from the next request. A value changed here replaces the one in the app’s static settings; “Use config value” brings that one back.',
+  'components.stored': 'Saved here over the app’s pipeline: the order, if it moved, and the switches marked “Set here”. Everything else follows the configuration.',
+  'stage.rule_list.description': 'Applies the allows and bans of the Rules page, the API and the BanIp action, and the temporary bans of challenged visitors. An allowed address skips every later component; a temporarily banned one is challenged until the ban ends or it passes the CAPTCHA. One database lookup per request.',
+  'stage.honeypot.description': 'Bans a client that requests one of the decoy URLs your front-end build hides in its scripts (made by TrapGenerator), whatever the method. No person follows them: only scanners and bots that pull URLs out of scripts ask for them. The request is denied and the address banned, for a day by default. A browser\'s request made for another site, such as an image on someone else\'s page, is denied but not banned unless you switch that on, so by default nobody can get your visitors banned by embedding a trap. Keep it below the IP allow list, the stored rules and the trusted crawlers, which let their visitors skip it; a client claiming to be a crawler that could not be verified is banned for 10 minutes at most. Does nothing until the trap file exists. Checked in memory.',
+  'stage.header.description': 'Denies a request in two cases: a header named in the rules.header.deny setting (the app’s static settings) contains one of its strings, or a header on the Required headers list is missing or blank. Header names and strings are compared without regard to letter case, and a string matches anywhere in the value, as plain text, not a regular expression. Both lists are empty by default, so it denies nothing until you fill one. Checked in memory.',
+  'stage.cookie.description': 'Challenges clients that keep requesting pages without the cookie a script sets in the browser. Needs cookieFilter.script() in your layout, or every visitor is challenged after a few requests.',
+  'stage.multi_session.description': 'Challenges a client that opens more sessions than allowed, as bots dropping their cookies do. Needs the middleware’s sessionId option, which reads the app’s session; people behind one shared address share the limit.',
+  'system.configCached': 'The configuration is read when the app starts, so a change to an environment variable takes effect only after a restart.',
+  'system.routesCached': 'The panel, the REST API and the MCP server are mounted when the app starts, so turning one on or off takes effect only after a restart.',
+  'system.storage.hint.per_request': 'The {driver} driver forgets everything after each request, so no filter ever trips. Set counters.driver (SHIELDON_COUNTERS_DRIVER) to database, or to cache with a cache every process shares.',
+  'system.storage.hint.undefined': 'The store or connection is not given in the configuration (database.connection, counters.cache); the health checks below say more.',
+  'system.hint.restNotRouted': 'The REST API was off when the app started, so it is not mounted. Restart the app.',
+  'system.state.not_routed': 'Not mounted until a restart',
+  'system.state.auth_mode.gate': 'The app’s users (its own access check)',
+  'system.row.php': 'Runtime',
+  'system.row.laravel': 'Framework',
+  'system.row.environment': 'Runtime environment',
+  'system.row.config_cached': 'Configuration read at start-up',
+  'system.row.routes_cached': 'Routes mounted at start-up',
+  'system.row.mcp_package': 'MCP support available',
+  'mcp.status.not_routed': 'Not available in this port yet',
+  'mcp.disabledHint': 'The MCP server is not available in this port yet.',
+  'mcp.notRoutedHint': 'The MCP server is not available in this port yet.',
+  'mcp.install': 'Not available in this port yet',
+  'apiDocs.status.not_routed': 'Not mounted until a restart',
+  'apiDocs.disabledHint': 'The REST API is turned off in the app’s configuration. This is what it serves once it is on.',
+  'apiDocs.notRoutedHint': 'The REST API was off when the app started, so it is not mounted. Restart the app.',
+  'apiDocs.mcp.limit.never_block': 'the server’s own addresses (the edge.never_block setting);',
+  'apiDocs.mcp.noSchemas': 'The MCP server is not available in this port yet, so the tools are listed without their parameters.',
 } satisfies PortMessages;

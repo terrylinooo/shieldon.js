@@ -73,6 +73,41 @@ describe('the copied frontend and contract', () => {
     }
   });
 
+  it('word every key the contract lists as the PHP package\'s, in every locale, without naming it', async () => {
+    const readme = readFileSync(join(root, 'contracts/panel/README.md'), 'utf8');
+    const section = readme.split("### The frontend's own words")[1]?.split('## The shell bootstrap')[0] ?? '';
+    const listed = [...section.matchAll(/^\| `([a-zA-Z_.]+)` \| [^|]+ \| [^|]+ \|$/gm)].map((match) => match[1] ?? '');
+    const folder = join(root, 'panel/resources/panel/src/i18n/port');
+    const locales = readdirSync(folder).filter((file) => file !== 'types.ts');
+    const php = /artisan|shieldon:[a-z]|config\/[a-z]+\.php|\.env\b|Laravel|laravel\/|TrustProxies|x-shieldon::|TrustedBotRule|\bPHP\b|shieldon\.[a-z_]+\.[a-z_]|viewShieldon|cached routes|composer /i;
+
+    // Every row of the table is read: a row the pattern cannot parse fails here rather than dropping out.
+    const rows = section.split('\n').filter((line) => line.startsWith('| `'));
+
+    expect(listed).toHaveLength(rows.length);
+    expect(listed.length).toBeGreaterThanOrEqual(54);
+    expect(locales).toHaveLength(15);
+
+    const english = ((await import(join(folder, 'en.ts'))) as { default: Record<string, string> }).default;
+    // The same in English and in a locale that takes them as they are.
+    const loanwords = new Set(['Node.js', 'Runtime', 'Framework']);
+
+    for (const locale of locales) {
+      const words = ((await import(join(folder, locale))) as { default: Record<string, string> }).default;
+
+      expect(listed.filter((key) => words[key] === undefined), locale).toEqual([]);
+      expect(Object.entries(words).filter(([, text]) => php.test(text)), locale).toEqual([]);
+
+      // A locale's words are translated, not left in English.
+      if (locale !== 'en.ts') {
+        expect(
+          Object.keys(english).filter((key) => words[key] === english[key] && !loanwords.has(english[key] ?? '')),
+          locale,
+        ).toEqual([]);
+      }
+    }
+  });
+
   it.runIf(hasPhp)('match the PHP repository at that commit, byte for byte, but for the port\'s own changes', () => {
     const output = execFileSync('sh', [join(root, 'scripts/panel-diff.sh'), '--check'], {
       env: { ...process.env, SHIELDON_PHP_DIR: phpRoot },

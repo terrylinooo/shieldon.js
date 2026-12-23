@@ -1,7 +1,10 @@
 /*
  * This port's words over the copied messages (PANEL.md, "Intended
- * differences"): the System page and the hints it shows speak of Node.js,
- * the app's options and this port, not of PHP, Laravel, .env or artisan.
+ * differences"): every key the contract lists as speaking of the PHP
+ * package (contracts/panel/README.md, "The frontend's own words"), and a
+ * few more of the System page, speak of Node.js, the app's options, its
+ * static settings and pipeline, and this port's commands, not of PHP,
+ * Laravel, .env, config/shieldon.php or artisan.
  */
 import type { PortMessages } from './types';
 
@@ -15,7 +18,7 @@ export default {
   'system.storage.hint.single_server': 'Está bien en un solo servidor con un solo proceso. Con varios procesos, o detrás de un balanceador de carga, cada uno cuenta por su cuenta, y las solicitudes repartidas entre los servidores quedan por debajo de los límites: usa un servidor de base de datos o una caché compartida.',
   'system.storage.custom': 'El almacén propio de la aplicación, dado en lugar del de Shieldon:',
   'mcp.notInstalledHint': 'El servidor MCP aún no está disponible en esta versión portada.',
-  'logo.configured': 'Definido en las opciones del panel de la aplicación',
+  'logo.configured': 'Definido por la aplicación',
   'edge.unreadable': 'No se puede leer el estado de la sincronización. Ejecute "npx shieldon migrate".',
   'secret.hintConfig': 'Procede de la configuración estática que da la aplicación y no se guarda aquí. Un valor introducido aquí se guarda cifrado y no se vuelve a mostrar.',
   'system.storage.hint.uncached': 'Cada solicitud lee los ajustes guardados, sin copia en caché: funciona, a costa de una lectura por solicitud.',
@@ -29,4 +32,40 @@ export default {
   'probes.intro': 'Los grupos y sus patrones vienen incluidos con Shieldon; los ajustes estáticos de la app pueden sustituirlos (probes.catalogue) o ampliarlos (probes.extra). En las opciones de arriba puede desactivar grupos y añadir sus propios patrones y excepciones; un grupo que añada una versión posterior estará activado. Una ruta de su aplicación prevalece sobre un patrón, pero una aplicación de una sola página o una ruta comodín responde a cualquier ruta: indique como excepciones las rutas que realmente sirve.',
   'blocklist.keepBanNote': 'never_block pasa entonces a guardarse en la base de datos con la lista completa vigente, de modo que un cambio posterior en los ajustes estáticos de la app solo se aplica tras pulsar «Usar el valor de la configuración» en la página Firewalls perimetrales.',
   'ranges.manualList': '{edge} publica su lista en una dirección nueva cada semana: edítela abajo.',
+  'edgePage.intro': 'Envíe los bloqueos permanentes a Cloudflare, AWS WAF, Google Cloud Armor o Azure WAF. Un valor guardado aquí sustituye al de los ajustes estáticos de la aplicación a partir de la siguiente sincronización; «Usar el valor de la configuración» lo restablece.',
+  'edgePage.proxyNone': 'Ninguna: la VisitorFactory del cortafuegos determina la IP del cliente.',
+  'edgePage.proxyHint': 'Se define en la configuración de la aplicación (trustedProxies.preset o SHIELDON_TRUSTED_PROXY_PRESET), no aquí; el cortafuegos y esta página leen el mismo valor. Un valor incorrecto asignaría a todos los visitantes la dirección de la red perimetral.',
+  'help.edge.sync_on_change': 'Si no, solo la tarea programada SyncEdge envía los cambios.',
+  'help.edge.skip_trusted_bots': 'Rastreadores verificados por la etapa «Rastreadores de confianza», como Googlebot.',
+  'help.edge.providers.google.credentials': 'La clave JSON de una cuenta de servicio que solo tenga networksecurity.addressGroups.get, .update y networksecurity.operations.get. La ruta a un archivo de clave solo se puede definir en los ajustes estáticos de la aplicación.',
+  'ranges.intro': 'Los rangos que trae Shieldon, o la copia más reciente que la aplicación escribe con EdgeRanges.write() en el directorio desde el que los carga: cada servidor lee su propia copia al arrancar.',
+  'settings.intro': 'Los cambios se aplican desde la siguiente solicitud. Un valor cambiado aquí sustituye al de los ajustes estáticos de la aplicación; «Usar el valor de la configuración» lo restablece.',
+  'components.stored': 'Guardado aquí por encima del pipeline de la aplicación: el orden, si ha cambiado, y los interruptores marcados como «Definido aquí». Todo lo demás sigue la configuración.',
+  'stage.rule_list.description': 'Aplica los permisos y bloqueos de la página Reglas, la API y BanIp, además de los bloqueos temporales de los visitantes a los que se pidió un CAPTCHA. Una dirección permitida se salta todos los componentes posteriores; a una bloqueada temporalmente se le pide un CAPTCHA hasta que el bloqueo termina o lo supera. Una consulta a la base de datos por solicitud.',
+  'stage.honeypot.description': 'Bloquea a un cliente que solicita una de las URL señuelo que la compilación de su front-end oculta en sus scripts (generadas con TrapGenerator), sea cual sea el método. Ninguna persona las sigue: solo las piden los escáneres y los bots que extraen URL de los scripts. La solicitud se deniega y la dirección queda bloqueada, un día de forma predeterminada. La solicitud de un navegador hecha para otro sitio, como una imagen en la página de otra persona, se deniega pero no se bloquea salvo que active esa opción, así que, de forma predeterminada, nadie puede hacer que bloqueen a sus visitantes incrustando una trampa. Manténgalo debajo de la lista de permitidos de IP, las reglas guardadas y los rastreadores de confianza, que dejan que sus visitantes se lo salten; un cliente que dice ser un rastreador pero no se pudo verificar se bloquea como máximo 10 minutos. No hace nada hasta que existe el archivo de la trampa. Se comprueba en memoria.',
+  'stage.header.description': 'Deniega una solicitud en dos casos: una cabecera indicada en el ajuste rules.header.deny (ajustes estáticos de la aplicación) contiene una de sus cadenas, o falta o está vacía una cabecera de la lista Cabeceras obligatorias. Los nombres de cabecera y las cadenas se comparan sin distinguir mayúsculas de minúsculas, y una cadena coincide en cualquier parte del valor, como texto literal, no como expresión regular. Ambas listas están vacías de forma predeterminada, así que no deniega nada hasta que rellene una. Se comprueba en memoria.',
+  'stage.cookie.description': 'Pide un CAPTCHA a los clientes que siguen solicitando páginas sin la cookie que un script establece en el navegador. Requiere cookieFilter.script() en su plantilla; si no, a todos los visitantes se les pedirá un CAPTCHA tras unas pocas solicitudes.',
+  'stage.multi_session.description': 'Pide un CAPTCHA a un cliente que abre más sesiones de las permitidas, como hacen los bots que descartan sus cookies. Requiere la opción sessionId del middleware, que lee la sesión de la aplicación; las personas que comparten una misma dirección comparten el límite.',
+  'system.configCached': 'La configuración se lee al arrancar la aplicación, así que un cambio en una variable de entorno solo surte efecto tras reiniciarla.',
+  'system.routesCached': 'El panel, la API REST y el servidor MCP se montan al arrancar la aplicación, así que activarlos o desactivarlos solo surte efecto tras reiniciarla.',
+  'system.storage.hint.per_request': 'El controlador {driver} lo olvida todo después de cada solicitud, así que ningún filtro llega a saltar. Defina counters.driver (SHIELDON_COUNTERS_DRIVER) como database, o como cache con una caché que compartan todos los procesos.',
+  'system.storage.hint.undefined': 'El almacén o la conexión no se indica en la configuración (database.connection, counters.cache); las comprobaciones de abajo dan más detalles.',
+  'system.hint.restNotRouted': 'La API REST estaba desactivada al arrancar la aplicación, así que no está montada. Reinicie la aplicación.',
+  'system.state.not_routed': 'Sin montar hasta reiniciar',
+  'system.state.auth_mode.gate': 'Usuarios de la aplicación (su propia comprobación de acceso)',
+  'system.row.php': 'Entorno de ejecución',
+  'system.row.laravel': 'Framework',
+  'system.row.environment': 'Entorno',
+  'system.row.config_cached': 'Configuración leída al arrancar',
+  'system.row.routes_cached': 'Rutas montadas al arrancar',
+  'system.row.mcp_package': 'Servidor MCP disponible',
+  'mcp.status.not_routed': 'Aún no disponible en esta versión portada',
+  'mcp.disabledHint': 'El servidor MCP aún no está disponible en esta versión portada.',
+  'mcp.notRoutedHint': 'El servidor MCP aún no está disponible en esta versión portada.',
+  'mcp.install': 'Aún no disponible en esta versión portada',
+  'apiDocs.status.not_routed': 'Sin montar hasta reiniciar',
+  'apiDocs.disabledHint': 'La API REST está desactivada en la configuración de la aplicación. Esto es lo que ofrece una vez activada.',
+  'apiDocs.notRoutedHint': 'La API REST estaba desactivada al arrancar la aplicación, así que no está montada. Reinicie la aplicación.',
+  'apiDocs.mcp.limit.never_block': 'las direcciones propias del servidor (ajuste edge.never_block);',
+  'apiDocs.mcp.noSchemas': 'El servidor MCP aún no está disponible en esta versión portada, así que las herramientas se muestran sin sus parámetros.',
 } satisfies PortMessages;

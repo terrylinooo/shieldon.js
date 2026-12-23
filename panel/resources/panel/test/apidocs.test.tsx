@@ -234,13 +234,14 @@ describe('the REST API tab', () => {
   it('says when the API is off or not routed', async () => {
     const { fetcher } = fakeFetch({ 'GET /shieldon/api/docs': { body: docs({ status: 'disabled' }) }, 'GET /shieldon/api/docs/openapi.json': { body: committed() } });
     const { unmount } = await renderPanel('/api-docs', fetcher);
-    expect(await screen.findByText(/turned off by shieldon.api.enabled/)).toBeInTheDocument();
+    expect(await screen.findByText(/turned off in the app’s configuration/)).toBeInTheDocument();
     expect(screen.getByText('Turned off')).toBeInTheDocument();
     unmount();
 
     const { fetcher: stale } = fakeFetch({ 'GET /shieldon/api/docs': { body: docs({ status: 'not_routed' }) }, 'GET /shieldon/api/docs/openapi.json': { body: committed() } });
     await renderPanel('/api-docs', stale);
-    expect(await screen.findByText(/route:cache \(or optimize\) again/)).toBeInTheDocument();
+    expect(await screen.findByText(/was off when the app started/)).toBeInTheDocument();
+    expect(screen.getByText('Not mounted until a restart')).toBeInTheDocument();
   });
 
   it('reads a sparse document too', async () => {
@@ -375,7 +376,7 @@ describe('the MCP tab', () => {
     expect(screen.getByRole('link', { name: 'Read the guide' })).toHaveAttribute('href', expect.stringContaining('mcp.md') as string);
     expect(screen.getByLabelText('Claude Code')).toHaveTextContent('claude mcp add --transport http shieldon https://waf.example.com/shieldon/mcp');
     expect(screen.getByText('Shieldon is the web application firewall of this site.')).toBeInTheDocument();
-    expect(screen.getByText(/the server's own addresses/)).toBeInTheDocument();
+    expect(screen.getByText(/the server’s own addresses \(the edge.never_block setting\)/)).toBeInTheDocument();
     // A limit this panel has no words for yet is named as the server names it.
     expect(screen.getByText('something_new')).toBeInTheDocument();
 
@@ -406,8 +407,8 @@ describe('the MCP tab', () => {
     await renderPanel('/api-docs/mcp', fetcher);
 
     expect(await screen.findByText('Not installed')).toBeInTheDocument();
-    expect(screen.getByLabelText('Install laravel/mcp')).toHaveTextContent('composer require laravel/mcp');
-    expect(screen.getByText(/no JSON Schema builder/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Not available in this port yet')).toHaveTextContent('composer require laravel/mcp');
+    expect(screen.getByText(/listed without their parameters/)).toHaveTextContent('not available in this port yet');
     expect(screen.queryByRole('list', { name: 'Parameters' })).toBeNull();
     expect(screen.queryByText('No parameters.')).toBeNull();
     expect(screen.getByText('carrier-pigeon')).toBeInTheDocument();

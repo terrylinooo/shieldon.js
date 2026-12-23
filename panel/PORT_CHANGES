@@ -7,6 +7,7 @@
 # and the copied tests that read them.
 panel/resources/panel/src/i18n/index.tsx
 panel/resources/panel/src/i18n/port/
+panel/resources/panel/test/apidocs.test.tsx
 panel/resources/panel/test/apikeys.test.tsx
 panel/resources/panel/test/components.test.tsx
 panel/resources/panel/test/edge.test.tsx

@@ -1,4 +1,18 @@
 import { ResolveChallenge } from '../actions/resolve-challenge.js';
+import type { EdgeHttp } from '../contracts/edge-http.js';
+import type { EventDispatcherInterface } from '../contracts/event-dispatcher.js';
+import { SyncEdge } from '../actions/sync-edge.js';
+import type { DesiredBlocklist } from '../edge/desired-blocklist.js';
+import { desiredBlocklistFor } from '../edge/edge-setup.js';
+import { EdgeSync } from '../edge/edge-sync.js';
+import { EdgeSyncOnChange, type EdgeSyncOnChangeOptions } from '../edge/edge-sync-on-change.js';
+import type { EdgeSyncResult } from '../edge/edge-sync-result.js';
+import { FetchEdgeHttp } from '../edge/fetch-edge-http.js';
+import { EdgeRanges } from '../http/edge-ranges.js';
+import { VisitorFactory } from '../http/visitor-factory.js';
+import { KeyedSecretBox } from '../panel/keyed-secret-box.js';
+import { PanelEdge } from '../panel/panel-edge.js';
+import { PanelSettings } from '../panel/panel-settings.js';
 import type { CaptchaInterface } from '../captcha/captcha-interface.js';
 import { SystemClock } from '../clock/system-clock.js';
 import type { Clock } from '../contracts/clock.js';
@@ -25,7 +39,7 @@ import { SqlAccountStore } from '../panel/sql-account-store.js';
 import { SqlSessionStore } from '../panel/sql-session-store.js';
 import { SqlTwoFactorPolicyStore } from '../panel/sql-two-factor-policy-store.js';
 import type { TwoFactorPolicyStore } from '../panel/two-factor-policy-store.js';
-import type { EdgeRangesSource } from '../panel/edge-ranges-source.js';
+import { LoadedEdgeRanges, type EdgeRangesSource } from '../panel/edge-ranges-source.js';
 import { InMemoryAuditStore } from '../panel/in-memory-audit-store.js';
 import type { PanelAuditStore } from '../panel/panel-audit.js';
 import { SqlAuditStore } from '../panel/sql-audit-store.js';
@@ -107,7 +121,7 @@ export interface ShieldonMiddlewareSetup extends ShieldonFirewallOptions {
 
 /** The middleware's options a configuration gives: pass them to shieldonHandler() or shieldonMiddleware(), with any others. */
 export type ShieldonMiddlewareParts = Required<
-  Pick<ShieldonOptions, 'firewall' | 'captcha' | 'resolve' | 'counters' | 'clock'>
+  Pick<ShieldonOptions, 'firewall' | 'captcha' | 'resolve' | 'counters' | 'clock' | 'visitors'>
 >;
 
 /** What the app gives panelOptions() of its own: what it builds outside the configuration. */
@@ -120,10 +134,20 @@ export interface ShieldonPanelSetup {
    * which runs what the page stores.
    */
   pipeline?: InspectionPipeline;
-  /** The trusted-proxy preset of the firewall's VisitorFactory, such as "cloudflare"; none by default. */
-  trustedProxy?: string | null;
-  /** The edge networks' ranges the Edge page lists (PanelOptions.edgeRanges). */
+  /**
+   * The edge networks' ranges the Edge page lists (PanelOptions.edgeRanges):
+   * by default those of `trustedProxies.rangesDirectory`, the directory
+   * the firewall's ranges were loaded from, else the ones Shieldon ships.
+   */
   edgeRanges?: EdgeRangesSource;
+}
+
+/** What Shieldon.syncEdge() builds the sync with. */
+export interface ShieldonEdgeSetup {
+  /** The HTTP client the drivers call their provider with: a FetchEdgeHttp by default. */
+  http?: EdgeHttp;
+  /** Hears EdgeSynced after each run. */
+  events?: EventDispatcherInterface | null;
 }
 
 /**
@@ -153,6 +177,14 @@ export class Shieldon {
    */
   readonly pipeline: ArrangedPipeline;
 
+  /**
+   * Builds the visitor from the request, as `trustedProxies` says: the
+   * firewall's (middleware() gives it) and the panel's (panelOptions()), so
+   * both read the same client IP, and the Edge page shows the preset in
+   * force.
+   */
+  readonly visitors: VisitorFactory;
+
   /** The checked configuration, the panel's secret key included: a private field, so logging or serialising a Shieldon shows neither it nor the connection. */
   readonly #config: ResolvedShieldonConfig;
 
@@ -164,8 +196,10 @@ export class Shieldon {
     env: ShieldonEnv,
     database: Database | null,
     private readonly owned: NodeSqliteConnection | null,
+    visitors: VisitorFactory,
   ) {
     this.#config = config;
+    this.visitors = visitors;
     this.#env = env;
     this.database = database;
     this.clock = config.clock ?? new SystemClock();
@@ -201,18 +235,32 @@ export class Shieldon {
   static async create(config: ShieldonConfig = {}, env: ShieldonEnv = process.env): Promise<Shieldon> {
     const resolved = resolveShieldonConfig(config, env);
     const { driver, path, connection, prefix } = resolved.database;
+    const visitors = await Shieldon.visitorsFor(resolved);
 
     if (driver === DatabaseDriver.Memory) {
-      return new Shieldon(resolved, env, null, null);
+      return new Shieldon(resolved, env, null, null, visitors);
     }
 
     if (connection !== null) {
-      return new Shieldon(resolved, env, new Database(connection, prefix), null);
+      return new Shieldon(resolved, env, new Database(connection, prefix), null, visitors);
     }
 
     const owned = await NodeSqliteConnection.open(path ?? '');
 
-    return new Shieldon(resolved, env, new Database(owned, prefix), owned);
+    return new Shieldon(resolved, env, new Database(owned, prefix), owned, visitors);
+  }
+
+  /**
+   * The VisitorFactory `trustedProxies` describes: the preset's edge with
+   * its ranges (refreshed ones from `rangesDirectory` when it holds them)
+   * and `proxies`, or `proxies` alone over X-Forwarded-For.
+   */
+  private static async visitorsFor(config: ResolvedShieldonConfig): Promise<VisitorFactory> {
+    const { preset, proxies, rangesDirectory } = config.trustedProxies;
+
+    return preset === null
+      ? new VisitorFactory({ trustedProxies: proxies })
+      : VisitorFactory.forEdge(preset, { ranges: await EdgeRanges.load(preset, rangesDirectory), proxies });
   }
 
   /**
@@ -277,7 +325,86 @@ export class Shieldon {
       resolve: captcha === null ? null : new ResolveChallenge(this.stores.rules, this.pipeline, options.events ?? null),
       counters: this.stores.counters,
       clock: this.clock,
+      visitors: this.visitors,
     };
+  }
+
+  /**
+   * What the edge firewalls should block under the settings in force
+   * (desiredBlocklistFor()): the permanent bans, without the addresses
+   * edgeSafetyFor() keeps off, the crawlers the pipeline's trusted-crawler
+   * stage verified among them while `edge.skip_trusted_bots` is on.
+   *
+   * @throws {InvalidEdgeSettingError} (rejects) when the cap, never_block or the allow list is malformed.
+   */
+  async desiredBlocklist(): Promise<DesiredBlocklist> {
+    const { settings, stages } = await this.pipeline.current();
+
+    return desiredBlocklistFor(this.stores.rules, settings, stages);
+  }
+
+  /**
+   * A SyncEdge over the drivers `edge.drivers` lists, built from the
+   * settings in force (`edge.providers.*`, stored credentials opened with
+   * the panel's secret key), the desired blocklist of desiredBlocklist()
+   * and the configured edge state, so the Edge pages show what it did.
+   * Build one for each run, from a scheduled job and, through
+   * EdgeSyncOnChange, soon after a ban: a change made on the panel then
+   * applies to the next run. A listed driver that cannot be built has a
+   * result with its error. Run it with `edge.dry_run` (the panel's "Dry
+   * run" switch): `sync.run(settings.bool('edge.dry_run', false))`, as
+   * runEdgeSync() does.
+   *
+   * @throws {InvalidEdgeSettingError} (rejects) when the cap, never_block or the allow list is malformed.
+   */
+  async syncEdge(setup: ShieldonEdgeSetup = {}): Promise<SyncEdge> {
+    const { settings, stages } = await this.pipeline.current();
+    const secretKey = this.#config.panel?.secretKey ?? null;
+    const edge = new PanelEdge(
+      new PanelSettings(
+        this.pipeline.settings,
+        secretKey === null ? null : new KeyedSecretBox(secretKey, 'shieldon settings'),
+      ),
+      this.stores.edgeState,
+      setup.http ?? new FetchEdgeHttp(),
+    );
+    const { built, problems } = await edge.providers(settings);
+    const services = Object.fromEntries(Object.keys(problems).map((name) => [name, PanelEdge.DRIVERS[name] ?? name]));
+
+    return new SyncEdge(
+      new EdgeSync(desiredBlocklistFor(this.stores.rules, settings, stages), built),
+      this.stores.edgeState,
+      this.clock,
+      { events: setup.events ?? null, unbuilt: problems, services },
+    );
+  }
+
+  /**
+   * An EdgeSyncOnChange that runs runEdgeSync() soon after a ban, an
+   * unban or an edge setting changed, while `edge.sync_on_change` is on:
+   * give its listeners() to the EventDispatcher the firewall and the
+   * actions dispatch to.
+   */
+  edgeSyncOnChange(setup: ShieldonEdgeSetup = {}, options: EdgeSyncOnChangeOptions = {}): EdgeSyncOnChange {
+    return new EdgeSyncOnChange(() => this.runEdgeSync(setup), this.pipeline.settings, options);
+  }
+
+  /**
+   * Run syncEdge() once, a dry run while `edge.dry_run` is on, for a
+   * scheduled job or EdgeSyncOnChange. Nothing to do while `edge.drivers`
+   * lists none.
+   *
+   * @returns The results keyed by the provider's name; empty when no driver is listed.
+   * @throws {InvalidEdgeSettingError} (rejects) when the cap, never_block or the allow list is malformed.
+   */
+  async runEdgeSync(setup: ShieldonEdgeSetup = {}): Promise<Map<string, EdgeSyncResult>> {
+    const { settings } = await this.pipeline.current();
+
+    if (PanelEdge.drivers(settings).length === 0) {
+      return new Map();
+    }
+
+    return (await this.syncEdge(setup)).run(settings.bool('edge.dry_run', false));
   }
 
   /**
@@ -285,11 +412,12 @@ export class Shieldon {
    * configured accounts, sessions, two-factor policy and counters. Give
    * them to shieldonPanelHandler() or shieldonPanelMiddleware(). The
    * panel gets `pipeline`, so what the Rule components page stores is what
-   * the firewall runs. `setup` gives what the app builds itself: the
-   * trusted-proxy preset of its VisitorFactory ("cloudflare"), which the
-   * Edge page shows; where the edge networks' ranges come from, which the
-   * Edge ranges page lists; and, for an app that runs a pipeline it built
-   * by hand, that pipeline to describe instead.
+   * the firewall runs, and `visitors`, so it reads the client IP as the
+   * firewall does and the Edge page shows the preset of `trustedProxies`.
+   * `setup` gives what the app builds itself: where the edge networks'
+   * ranges come from, when not from `trustedProxies.rangesDirectory`;
+   * and, for an app that runs a pipeline it built by hand, that pipeline
+   * to describe instead.
    *
    * @throws {InvalidConfigError} when the configuration has no panel.
    */
@@ -314,8 +442,8 @@ export class Shieldon {
             ...(this.#config.pipeline.traps === null ? {} : { traps: this.#config.pipeline.traps }),
             ...(this.#config.pipeline.routes === null ? {} : { routes: this.#config.pipeline.routes }),
           }),
-      ...(setup.trustedProxy === undefined ? {} : { trustedProxy: setup.trustedProxy }),
-      ...(setup.edgeRanges === undefined ? {} : { edgeRanges: setup.edgeRanges }),
+      visitors: this.visitors,
+      edgeRanges: setup.edgeRanges ?? new LoadedEdgeRanges(this.#config.trustedProxies.rangesDirectory),
       accounts: this.stores.accounts,
       sessions: this.stores.sessions,
       twoFactorPolicy: this.stores.twoFactorPolicy,

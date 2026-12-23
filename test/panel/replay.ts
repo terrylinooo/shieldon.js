@@ -132,6 +132,29 @@ function fill(value: unknown, captured: ReadonlyMap<string, unknown>, now: numbe
   return value;
 }
 
+/** The operations whose answer is a Pipeline, with its `stages`. */
+const PIPELINES = new Set(['getPipeline', 'arrangePipeline', 'resetPipeline']);
+
+/**
+ * A step's `expected` as a port compares it: in a Pipeline's `stages`,
+ * the description of a stage whose source is not "panel" (a built-in or
+ * an app stage's) is the port's own wording, compared as `<ecosystem>`;
+ * a component's is compared as recorded (README, "What is compared").
+ */
+export function portExpected(step: CaseStep): CaseStep {
+  const body = step.expected.body as { stages?: unknown } | null | undefined;
+
+  if (!PIPELINES.has(step.operationId) || typeof body !== 'object' || body === null || !Array.isArray(body.stages)) {
+    return step;
+  }
+
+  const stages = (body.stages as Record<string, unknown>[]).map((stage) =>
+    stage['source'] === 'panel' ? stage : { ...stage, description: '<ecosystem>' },
+  );
+
+  return { ...step, expected: { ...step.expected, body: { ...body, stages } } };
+}
+
 /** Where an answer breaks openapi.json: a status the operation does not document, a body that does not fit. */
 function documentErrors(operationId: string, answer: Answer): string[] {
   const type = (answer.headers.get('content-type') ?? '').split(';')[0] ?? '';
@@ -153,21 +176,18 @@ function documentErrors(operationId: string, answer: Answer): string[] {
 }
 
 /**
- * What went wrong replaying `recorded` on `seeded`: an empty list when
- * every answer is as recorded. With `steps`, only the first `steps` of
- * its steps (a case whose later steps call an operation not served yet).
+ * A browser on `seeded`'s panel, with `username` signed in through the
+ * API as a person would (none for a guest), and the clock at the seed's
+ * time; `sudo` false signs in 20 minutes earlier. Problems go to `problems`.
  */
-export async function replay(recorded: Case, seeded: SeededPanel, steps = recorded.steps.length): Promise<string[]> {
+export async function signIn(seeded: SeededPanel, username: string | null, sudo = true, problems: string[] = []): Promise<Client> {
   const { seed, clock, panel } = seeded;
   const now = seconds(seed.now);
   const time = (): number => Timestamp.of(clock.now());
   const client = new Client(await servePanel(panel), seed.client.user_agent);
-  const problems: string[] = [];
+  const user = username === null ? undefined : seed.users.find((item) => item.username === username);
 
-  // The actor signs in through the API, as a person would.
-  const user = recorded.actor.user === null ? undefined : seed.users.find((item) => item.username === recorded.actor.user);
-
-  if (user !== undefined && recorded.actor.sudo === false) {
+  if (user !== undefined && !sudo) {
     clock.set(now - 20 * 60);
   }
 
@@ -189,6 +209,22 @@ export async function replay(recorded: Case, seeded: SeededPanel, steps = record
   }
 
   clock.set(now);
+
+  return client;
+}
+
+/**
+ * What went wrong replaying `recorded` on `seeded`: an empty list when
+ * every answer is as recorded. With `steps`, only the first `steps` of
+ * its steps (a case whose later steps call an operation not served yet).
+ */
+export async function replay(recorded: Case, seeded: SeededPanel, steps = recorded.steps.length): Promise<string[]> {
+  const { clock } = seeded;
+  const time = (): number => Timestamp.of(clock.now());
+  const problems: string[] = [];
+
+  // The actor signs in through the API, as a person would.
+  const client = await signIn(seeded, recorded.actor.user, recorded.actor.sudo !== false, problems);
   const captured = new Map<string, unknown>();
 
   for (const [index, step] of recorded.steps.slice(0, steps).entries()) {
@@ -200,7 +236,7 @@ export async function replay(recorded: Case, seeded: SeededPanel, steps = record
       const where = `step ${String(index + 1)} (${step.operationId})${step.repeat === undefined ? '' : `, round ${String(round + 1)}`}`;
       const bytes = step.expected.bytes;
 
-      problems.push(...differences(step, answer, answer.text).map((problem) => `${where}: ${problem}`));
+      problems.push(...differences(portExpected(step), answer, answer.text).map((problem) => `${where}: ${problem}`));
       problems.push(...documentErrors(step.operationId, answer).map((problem) => `${where}: ${problem}`));
 
       if (

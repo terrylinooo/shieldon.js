@@ -1,7 +1,10 @@
 /*
  * This port's words over the copied messages (PANEL.md, "Intended
- * differences"): the System page and the hints it shows speak of Node.js,
- * the app's options and this port, not of PHP, Laravel, .env or artisan.
+ * differences"): every key the contract lists as speaking of the PHP
+ * package (contracts/panel/README.md, "The frontend's own words"), and a
+ * few more of the System page, speak of Node.js, the app's options, its
+ * static settings and pipeline, and this port's commands, not of PHP,
+ * Laravel, .env, config/shieldon.php or artisan.
  */
 import type { PortMessages } from './types';
 
@@ -15,7 +18,7 @@ export default {
   'system.storage.hint.single_server': 'Tek süreç çalıştıran tek bir sunucuda sorun yok. Birden çok süreçle ya da bir yük dengeleyicinin arkasında her biri kendi başına sayar ve sunuculara dağılan istekler sınırların altında kalır: bir veritabanı sunucusu ya da paylaşılan bir önbellek kullanın.',
   'system.storage.custom': 'Uygulamanın Shieldon\'ınki yerine verdiği kendi deposu:',
   'mcp.notInstalledHint': 'MCP sunucusu bu sürümde henüz yok.',
-  'logo.configured': 'Uygulamanın panel seçeneklerinde ayarlandı',
+  'logo.configured': 'Uygulama tarafından ayarlandı',
   'edge.unreadable': 'Eşitleme durumu okunamıyor. "npx shieldon migrate" komutunu çalıştırın.',
   'secret.hintConfig': 'Uygulamanın verdiği sabit ayarlardan gelir, burada saklanmaz. Buraya girilen bir değer şifrelenerek saklanır ve bir daha gösterilmez.',
   'system.storage.hint.uncached': 'Her istek kayıtlı ayarları önbellekteki bir kopya olmadan okur: çalışır, ancak her istekte bir okuma maliyeti vardır.',
@@ -29,4 +32,40 @@ export default {
   'probes.intro': 'Gruplar ve kalıpları Shieldon ile birlikte gelir; uygulamanın statik ayarları bunların yerine geçebilir (probes.catalogue) veya bunlara ekleme yapabilir (probes.extra). Yukarıdaki seçeneklerden grupları kapatın, kendi kalıplarınızı ve istisnalarınızı ekleyin; sonraki bir sürümle gelen yeni bir grup açık olur. Uygulamanızdaki bir rota her zaman kalıptan önce gelir; ancak tek sayfalı bir uygulama veya her şeyi yakalayan bir rota her yola yanıt verir: gerçekten sunduğu yolları istisna olarak ekleyin.',
   'blocklist.keepBanNote': 'Bundan sonra never_block, geçerli listenin tamamıyla birlikte veritabanında tutulur. Bu yüzden uygulamanın statik ayarlarında sonradan yapılan bir değişiklik, ancak Uç güvenlik duvarları sayfasında “Yapılandırma değerini kullan” seçildikten sonra uygulanır.',
   'ranges.manualList': '{edge} listesini her hafta yeni bir adreste yayımlar: aşağıdan düzenleyin.',
+  'edgePage.intro': 'Kalıcı engelleri Cloudflare, AWS WAF, Google Cloud Armor veya Azure WAF\'a gönderin. Burada kaydedilen bir değer, sonraki eşitlemeden itibaren uygulamanın verdiği statik ayarlardaki değerin yerine geçer; “Yapılandırma değerini kullan” eski değeri geri getirir.',
+  'edgePage.proxyNone': 'Yok: istemci IP\'sini güvenlik duvarının VisitorFactory\'si belirler.',
+  'edgePage.proxyHint': 'Burada değil, uygulamanın yapılandırmasında ayarlanır (trustedProxies.preset veya SHIELDON_TRUSTED_PROXY_PRESET); güvenlik duvarı ve bu sayfa aynı değeri okur. Yanlış bir değer, her ziyaretçiye uç ağın adresini verir.',
+  'help.edge.sync_on_change': 'Aksi halde değişiklikleri yalnızca zamanlanmış SyncEdge gönderir.',
+  'help.edge.skip_trusted_bots': '“Güvenilir botlar” aşamasının doğruladığı botlar; örneğin Googlebot.',
+  'help.edge.providers.google.credentials': 'Yalnızca networksecurity.addressGroups.get, .update ve networksecurity.operations.get izinlerine sahip bir hizmet hesabının JSON anahtarı. Anahtar dosyasının yolu yalnızca uygulamanın verdiği statik ayarlarda belirtilebilir.',
+  'ranges.intro': 'Shieldon ile gelen aralıklar ya da uygulamanın EdgeRanges.write() ile yükleme dizinine yazdığı daha yeni kopya: her sunucu kendi kopyasını başlarken okur.',
+  'settings.intro': 'Değişiklikler bir sonraki istekten itibaren geçerli olur. Burada değiştirilen bir değer, uygulamanın verdiği statik ayarlardaki değerin yerine geçer; “Yapılandırma değerini kullan” eski değeri geri getirir.',
+  'components.stored': 'Uygulamanın denetim hattı yerine burada kaydedilenler: değiştiyse sıra ve “Burada ayarlandı” olarak işaretlenen açma/kapama durumları. Geri kalan her şey yapılandırmaya uyar.',
+  'stage.rule_list.description': 'Kurallar sayfasından, API\'den ve BanIp komutundan gelen izin ve engelleri, ayrıca doğrulamaya yönlendirilen ziyaretçilerin geçici engellerini uygular. İzin verilen bir adres sonraki tüm bileşenleri atlar; geçici olarak engellenen bir adres, engel bitene veya CAPTCHA\'yı geçene kadar doğrulamaya yönlendirilir. İstek başına tek veritabanı sorgusu.',
+  'stage.honeypot.description': 'Ön yüz derlemenizin betiklerine gizlediği tuzak URL\'lerden birini (TrapGenerator ile oluşturulur) isteyen istemciyi, yöntem ne olursa olsun engeller. Hiçbir insan bu adresleri izlemez: onları yalnızca betiklerden URL toplayan tarayıcı araçları ve botlar ister. İstek reddedilir ve adres engellenir (varsayılan olarak bir gün). Başka bir site için yapılan tarayıcı isteği (örneğin başka birinin sayfasındaki bir görsel) reddedilir, ancak bu seçeneği açmadığınız sürece engellenmez; böylece varsayılan olarak kimse bir tuzak yerleştirerek ziyaretçilerinizi engelletemez. Ziyaretçilerinin bu aşamayı atlamasını sağlayan IP izin listesinin, kayıtlı kuralların ve güvenilir botların altında tutun; bot olduğunu iddia eden ama doğrulanamayan bir istemci en fazla 10 dakika engellenir. Tuzak dosyası oluşturulana kadar hiçbir şey yapmaz. Bellekte kontrol edilir.',
+  'stage.header.description': 'Bir isteği iki durumda reddeder: rules.header.deny ayarında (uygulamanın statik ayarları) adı geçen bir başlık, o başlık için verilen dizelerden birini içeriyorsa ya da Zorunlu başlıklar listesindeki bir başlık eksik veya boşsa. Başlık adları ve dizeler büyük/küçük harf farkı gözetilmeden karşılaştırılır; dize, değerin herhangi bir yerinde düz metin olarak eşleşir, düzenli ifade olarak değil. İki liste de varsayılan olarak boştur; bu yüzden biri doldurulana kadar hiçbir isteği reddetmez. Bellekte kontrol edilir.',
+  'stage.cookie.description': 'Bir betiğin tarayıcıda ayarladığı çerez olmadan sayfa istemeye devam eden istemcileri doğrulamaya yönlendirir. Düzeninizde cookieFilter.script() bulunmalıdır; aksi halde her ziyaretçi birkaç istekten sonra doğrulamaya yönlendirilir.',
+  'stage.multi_session.description': 'Çerezlerini atan botlar gibi, izin verilenden fazla oturum açan bir istemciyi doğrulamaya yönlendirir. Ara katmanın, uygulamanın oturumunu okuyan sessionId seçeneği gerekir; ortak bir adresin arkasındaki kişiler sınırı paylaşır.',
+  'system.configCached': 'Yapılandırma uygulama başlarken okunur; bu yüzden bir ortam değişkenindeki değişiklik ancak yeniden başlatmadan sonra geçerli olur.',
+  'system.routesCached': 'Panel, REST API ve MCP sunucusu uygulama başlarken bağlanır; bu yüzden bunları açıp kapatmak ancak yeniden başlatmadan sonra geçerli olur.',
+  'system.storage.hint.per_request': '{driver} sürücüsü her istekten sonra her şeyi unutur; bu yüzden hiçbir filtre devreye girmez. counters.driver (SHIELDON_COUNTERS_DRIVER) değerini database ya da tüm süreçlerin paylaştığı bir önbellekle cache olarak ayarlayın.',
+  'system.storage.hint.undefined': 'Depo veya bağlantı yapılandırmada verilmemiş (database.connection, counters.cache); aşağıdaki sağlık kontrolleri daha fazlasını söyler.',
+  'system.hint.restNotRouted': 'Uygulama başlarken REST API kapalıydı, bu yüzden bağlanmadı. Uygulamayı yeniden başlatın.',
+  'system.state.not_routed': 'Yeniden başlatılana kadar bağlı değil',
+  'system.state.auth_mode.gate': 'Uygulamanın kullanıcıları (uygulamanın kendi erişim denetimi)',
+  'system.row.php': 'Çalışma ortamı',
+  'system.row.laravel': 'Çatı',
+  'system.row.environment': 'Ortam',
+  'system.row.config_cached': 'Başlarken okunan yapılandırma',
+  'system.row.routes_cached': 'Başlarken bağlanan rotalar',
+  'system.row.mcp_package': 'MCP sunucusu var',
+  'mcp.status.not_routed': 'Bu sürümde henüz yok',
+  'mcp.disabledHint': 'MCP sunucusu bu sürümde henüz yok.',
+  'mcp.notRoutedHint': 'MCP sunucusu bu sürümde henüz yok.',
+  'mcp.install': 'Bu sürümde henüz yok',
+  'apiDocs.status.not_routed': 'Yeniden başlatılana kadar bağlı değil',
+  'apiDocs.disabledHint': 'REST API uygulamanın yapılandırmasında kapalı. Açıldığında sunacağı içerik budur.',
+  'apiDocs.notRoutedHint': 'Uygulama başlarken REST API kapalıydı, bu yüzden bağlanmadı. Uygulamayı yeniden başlatın.',
+  'apiDocs.mcp.limit.never_block': 'sunucunun kendi adresleri (edge.never_block ayarı);',
+  'apiDocs.mcp.noSchemas': 'MCP sunucusu bu sürümde henüz yok, bu yüzden araçlar parametreleri olmadan listelenir.',
 } satisfies PortMessages;

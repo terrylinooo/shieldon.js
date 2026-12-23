@@ -183,7 +183,8 @@ app.use(shieldonMiddleware({ firewall, captcha, resolve, counters }));
 
 Behind a CDN or a load balancer, tell the firewall first
 (`visitors: new VisitorFactory({ trustedProxies: [...] })`, or
-`VisitorFactory.forEdge(TrustedEdge.Cloudflare)`), or every visitor looks
+`VisitorFactory.forEdge(TrustedEdge.Cloudflare)`; with `Shieldon.create()`,
+the `trustedProxies` key of "Choosing the storage"), or every visitor looks
 like the proxy's address and the proxy itself gets banned; see
 [Installation](https://terrylinooo.github.io/shieldon.js/guide/installation.html#behind-a-cdn-or-a-load-balancer).
 Schedule the clean-up (`PruneExpired`, `counters.prune()`) on one server.
@@ -361,6 +362,55 @@ const shieldon = await Shieldon.create({
 });
 ```
 
+Behind an edge network or a load balancer, `trustedProxies` says so once
+for the firewall and the panel (the PHP package's
+`shieldon.trusted_proxies`): `shieldon.visitors`, the `VisitorFactory`
+`middleware()` and `panelOptions()` both give, trusts the preset's
+published ranges (`VisitorFactory.forEdge()`, refreshed ones from
+`rangesDirectory` when it holds them) and `proxies`, and reads the
+client's address from the edge's header. The panel's Edge pages and
+System page show that preset, so they never disagree with the firewall:
+
+```ts
+import { Shieldon } from 'shieldon';
+
+const shieldon = await Shieldon.create({
+  database: { driver: 'sqlite', path: '/var/lib/myapp/shieldon.sqlite' },
+  // Or SHIELDON_TRUSTED_PROXY_PRESET=cloudflare; proxies: what sits between the edge and the server.
+  trustedProxies: { preset: 'cloudflare', proxies: ['10.0.0.0/8'] },
+});
+```
+
+The edge firewalls the panel's Edge firewalls page sets up (`edge.*` in
+the static settings or stored from the panel) are pushed by
+`shieldon.runEdgeSync()`: run it from a scheduled job. It builds a
+`SyncEdge` (`shieldon.syncEdge()`) over the drivers `edge.drivers`
+lists, keeps what each run did for the Edge pages, honours the "Dry run"
+switch (`edge.dry_run`), and keeps the crawlers the trusted-crawler stage
+verified off the edge while `edge.skip_trusted_bots` is on, as the
+Edge blocklist page shows. For "Sync soon after each ban or unban"
+(`edge.sync_on_change`), give the listeners of
+`shieldon.edgeSyncOnChange()` to the `EventDispatcher` the firewall and
+the actions (`BanIp`, `UnbanIp`, ...) dispatch to: it runs one sync a few
+seconds after a burst of changes, in this process, while the switch is
+on.
+
+```ts
+import { createServer } from 'node:http';
+import { EventDispatcher, Shieldon, shieldonHandler } from 'shieldon';
+
+const shieldon = await Shieldon.create({ database: { driver: 'sqlite', path: '/var/lib/myapp/shieldon.sqlite' } });
+const onChange = shieldon.edgeSyncOnChange();
+const events = new EventDispatcher(onChange.listeners());
+
+createServer(
+  shieldonHandler(shieldon.middleware({ events }), (req, res) => {
+    res.end('Hello');
+  }),
+).listen(3000);
+setInterval(() => void shieldon.runEdgeSync(), 15 * 60 * 1000).unref(); // or the app's scheduler
+```
+
 `database.driver: 'memory'` keeps everything in this process, lost on a
 restart and not shared between processes: for tests and demos only.
 
@@ -389,23 +439,26 @@ those stores are on a cache (they stay empty). The honeypot's
 `requestedBans` is not built by `firewall()`: pass it in its options over
 `shieldon.stores.rules`.
 
-| Key                                                                                            | Values                               | Default                                                                |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------- |
-| `database.driver`                                                                              | `memory`, `sqlite`, `mysql`, `pgsql` | the connection's driver, or `sqlite` with a `path`; required otherwise |
-| `database.path`                                                                                | the SQLite file                      | required for `sqlite` (or a `connection`)                              |
-| `database.connection`                                                                          | the app's `SqlConnection`            | required for `mysql` and `pgsql`                                       |
-| `database.prefix`                                                                              | the table prefix                     | `shieldon_`                                                            |
-| `counters.driver`                                                                              | `database`, `cache`, `memory`        | `database` (`memory` with a memory database)                           |
-| `counters.cache`                                                                               | the app's `Cache`                    | required for `cache`                                                   |
-| `panel.secretKey`, `path`, `sessionMinutes`, `secureCookie`, `cookieName`, `appName`, `locale` | the panel's options                  | as `PanelOptions`; no panel without `secretKey`                        |
-| `panel.sessions.driver`                                                                        | `database`, `cache`, `memory`        | as `counters.driver`                                                   |
-| `panel.sessions.cache`                                                                         | the app's `Cache`                    | required for `cache`                                                   |
+| Key                                                                                            | Values                                                | Default                                                                |
+| ---------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------- |
+| `database.driver`                                                                              | `memory`, `sqlite`, `mysql`, `pgsql`                  | the connection's driver, or `sqlite` with a `path`; required otherwise |
+| `database.path`                                                                                | the SQLite file                                       | required for `sqlite` (or a `connection`)                              |
+| `database.connection`                                                                          | the app's `SqlConnection`                             | required for `mysql` and `pgsql`                                       |
+| `database.prefix`                                                                              | the table prefix                                      | `shieldon_`                                                            |
+| `counters.driver`                                                                              | `database`, `cache`, `memory`                         | `database` (`memory` with a memory database)                           |
+| `counters.cache`                                                                               | the app's `Cache`                                     | required for `cache`                                                   |
+| `panel.secretKey`, `path`, `sessionMinutes`, `secureCookie`, `cookieName`, `appName`, `locale` | the panel's options                                   | as `PanelOptions`; no panel without `secretKey`                        |
+| `panel.sessions.driver`                                                                        | `database`, `cache`, `memory`                         | as `counters.driver`                                                   |
+| `panel.sessions.cache`                                                                         | the app's `Cache`                                     | required for `cache`                                                   |
+| `trustedProxies.preset`                                                                        | `cloudflare`, `aws`, `google` (or `gcp`), `azure`     | none: the connection's address is the client's                         |
+| `trustedProxies.proxies`                                                                       | addresses and CIDR ranges                             | none                                                                   |
+| `trustedProxies.rangesDirectory`                                                               | where `EdgeRanges.write()` keeps the refreshed ranges | the ranges Shieldon ships                                              |
 
 The drivers that need no object of the app's can also come from the
 environment: `SHIELDON_DB_DRIVER`, `SHIELDON_DB_PATH`, `SHIELDON_DB_PREFIX`,
 `SHIELDON_COUNTERS_DRIVER`, `SHIELDON_PANEL_SESSIONS_DRIVER`,
-`SHIELDON_PANEL_PATH`, `SHIELDON_PANEL_SECRET_KEY` and
-`SHIELDON_PANEL_SESSION_MINUTES`. A key the configuration sets wins over
+`SHIELDON_PANEL_PATH`, `SHIELDON_PANEL_SECRET_KEY`,
+`SHIELDON_PANEL_SESSION_MINUTES` and `SHIELDON_TRUSTED_PROXY_PRESET`. A key the configuration sets wins over
 its variable, and the variable over the default: the code says what it
 must, the deploy fills in the rest. Where the database is counts as one
 key: when the configuration names a driver, a path or a connection,
@@ -526,7 +579,9 @@ createServer(
 With Express or connect: `app.use(shieldonPanelMiddleware(panel))`, which
 passes every request outside the panel's path on. Give the panel the
 firewall's `visitors` (a `VisitorFactory` with your trusted proxies) so
-both see the same client address.
+both see the same client address; the Edge page shows the preset of a
+factory `VisitorFactory.forEdge()` built (`Shieldon.panelOptions()` gives
+the configured one).
 
 The Rule components page shows and arranges the firewall's own pipeline:
 give the panel the `ArrangedPipeline` the firewall runs as `pipeline`
@@ -578,8 +633,19 @@ process's memory, the newest 10 000 entries. The `audit`
 option and its types are experimental until the panel's audit log is
 complete: they may change in a minor release. With `Shieldon.create()`,
 `panelOptions()` gives every one of these stores from the configuration
-and the firewall's `ArrangedPipeline`; `panelOptions({ trustedProxy })`
-adds the trusted-proxy preset the Edge page shows.
+the firewall's `ArrangedPipeline` and its `visitors`, so the Edge page
+shows the preset of `trustedProxies`.
+The pages speak of this package in all 15 languages (the app's static
+settings and pipeline, `npx shieldon` commands, Node.js), not of the PHP
+package's `config/shieldon.php`, `.env` or `php artisan`, with three
+exceptions the frontend writes in its components rather than its
+messages, which the contract settles in a later stage: until the first
+Owner exists, the sign-in page's setup hint reads
+`php artisan shieldon:admin create` (run `npx shieldon admin create`
+instead, above); and the System page's fallback config path and the API
+keys page's MCP install command (pages or states this port does not
+serve yet) name `config/shieldon.php` and `composer require laravel/mcp`.
+[PANEL.md](PANEL.md) lists them.
 [PANEL.md](PANEL.md) says how the frontend is copied from the PHP
 repository and built, and where this server differs from the PHP one.
 

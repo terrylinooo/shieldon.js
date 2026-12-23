@@ -1,7 +1,10 @@
 /*
  * This port's words over the copied messages (PANEL.md, "Intended
- * differences"): the System page and the hints it shows speak of Node.js,
- * the app's options and this port, not of PHP, Laravel, .env or artisan.
+ * differences"): every key the contract lists as speaking of the PHP
+ * package (contracts/panel/README.md, "The frontend's own words"), and a
+ * few more of the System page, speak of Node.js, the app's options, its
+ * static settings and pipeline, and this port's commands, not of PHP,
+ * Laravel, .env, config/shieldon.php or artisan.
  */
 import type { PortMessages } from './types';
 
@@ -15,7 +18,7 @@ export default {
   'system.storage.hint.single_server': '1 つのプロセスで動く単一サーバーなら問題ありません。複数のプロセスやロードバランサーの背後ではそれぞれが別々に数えるため、サーバーに分散したリクエストが制限をすり抜けます。データベースサーバーか共有キャッシュを使ってください。',
   'system.storage.custom': 'Shieldon の代わりにアプリが渡した独自のストア：',
   'mcp.notInstalledHint': 'この移植版にはまだ MCP サーバーがありません。',
-  'logo.configured': 'アプリのパネルオプションで設定',
+  'logo.configured': 'アプリ側で設定',
   'edge.unreadable': '同期状態を読み取れません。「npx shieldon migrate」を実行してください。',
   'secret.hintConfig': 'アプリが渡す静的な設定の値で、ここには保存されていません。ここで入力した値は暗号化して保存され、二度と表示されません。',
   'system.storage.hint.uncached': 'リクエストごとに保存された設定を読みます。キャッシュはありません。動作はしますが、リクエストごとに読み込みが 1 回増えます。',
@@ -29,4 +32,40 @@ export default {
   'probes.intro': 'グループとそのパターンは Shieldon に同梱されています。アプリの静的設定で置き換え（probes.catalogue）や追加（probes.extra）ができます。グループのオフや、独自のパターンと例外の追加は上のオプションで設定してください。今後のリリースで増えたグループはオンになります。アプリのルートはパターンより優先されますが、シングルページアプリやすべてのパスを受けるルートはどのパスにも応答するので、実際に提供するパスは例外に入れてください。',
   'blocklist.keepBanNote': '以後 never_block は有効なリスト全体がデータベースに保存されるため、アプリの静的設定の変更はエッジファイアウォール画面で「設定ファイルの値を使う」を押すまで反映されません。',
   'ranges.manualList': '{edge} は毎週新しいアドレスでリストを公開します。下で編集してください。',
+  'edgePage.intro': '永久ブロックを Cloudflare、AWS WAF、Google Cloud Armor、Azure WAF に送ります。ここで保存した値は、次の同期からアプリが渡す静的な設定の値の代わりに使われます。「設定ファイルの値を使う」で元に戻せます。',
+  'edgePage.proxyNone': 'なし：ファイアウォールの VisitorFactory がクライアント IP を決めます。',
+  'edgePage.proxyHint': 'ここではなくアプリの設定（trustedProxies.preset、または SHIELDON_TRUSTED_PROXY_PRESET）で指定します。ファイアウォールとこのページは同じ値を読みます。誤った値にすると、すべての訪問者がエッジのアドレスになります。',
+  'help.edge.sync_on_change': 'オフにすると、スケジュールした SyncEdge だけが変更を送ります。',
+  'help.edge.skip_trusted_bots': '「信頼するクローラー」が検証したクローラー（Googlebot など）。',
+  'help.edge.providers.google.credentials': 'networksecurity.addressGroups.get、.update、networksecurity.operations.get だけを持つサービスアカウントの JSON キー。キーファイルのパスはアプリが渡す静的な設定でしか指定できません。',
+  'ranges.intro': 'Shieldon に同梱された範囲か、アプリが EdgeRanges.write() で読み込み先のディレクトリに書いた新しいコピーです。各サーバーは起動時に自分のコピーを読みます。',
+  'settings.intro': '変更は次のリクエストから反映されます。ここで変更した値はアプリが渡す静的な設定の値より優先されます。「設定ファイルの値を使う」で元に戻せます。',
+  'components.stored': 'ここで保存され、アプリのパイプラインより優先されているもの：動かした順番と、「ここで設定」と表示されたオン・オフ。それ以外は設定ファイルに従います。',
+  'stage.rule_list.description': '「ルール」ページ、API、BanIp で作った許可と禁止、および認証を求められた訪問者の一時的な禁止を適用します。許可されたアドレスは以降のコンポーネントを飛ばし、一時的に禁止されたアドレスは禁止が終わるか CAPTCHA を通過するまで認証を求められます。リクエストごとにデータベースを 1 回参照します。',
+  'stage.honeypot.description': 'おとり URL にアクセスしたクライアントを、メソッドを問わずブロックします。おとり URL は TrapGenerator で作り、フロントエンドのビルド時にサイトのスクリプトへ埋め込みます。人がたどることはなく、スクリプトから URL を抜き出すスキャナーやボットだけがアクセスします。リクエストは拒否され、アドレスはブロックされます（既定は 1 日）。ブラウザーがほかのサイトのために送ったリクエスト（他人のページにある画像など）は、オンにしない限り拒否するだけでブロックしないため、既定ではおとり URL を埋め込んで訪問者をブロックさせることはできません。IP の許可リスト、保存したルール、信頼するクローラーより下に置いてください。それらが通した訪問者はここを通りません。確認できなかったクローラーを名乗るクライアントのブロックは最長 10 分です。おとりファイルができるまでは何もしません。メモリ上で確認します。',
+  'stage.header.description': '次の 2 つの場合にリクエストを拒否します。rules.header.deny の設定（アプリが渡す静的な設定）で指定したヘッダーの値にリストの文字列のどれかが含まれる場合と、「必須のヘッダー」にあるヘッダーがない、または値が空白だけの場合です。ヘッダー名と文字列は大文字と小文字を区別しません。文字列は値のどこにあっても一致とみなし、正規表現ではなく普通の文字列として扱います。どちらのリストも初期状態では空なので、入力するまで何も拒否しません。メモリ内で照合します。',
+  'stage.cookie.description': 'ブラウザーのスクリプトが設定する Cookie を持たずにページを要求し続けるクライアントに認証を求めます。レイアウトに cookieFilter.script() が必要で、ないと訪問者全員が数回のリクエストの後に認証を求められます。',
+  'stage.multi_session.description': 'Cookie を捨てるボットのように、上限を超えてセッションを開くクライアントに認証を求めます。ミドルウェアの sessionId オプションでアプリのセッションを読み取る必要があり、1 つのアドレスを共有する人たちは上限も共有します。',
+  'system.configCached': '設定はアプリの起動時に読み込まれるため、環境変数の変更は再起動するまで反映されません。',
+  'system.routesCached': 'パネル、REST API、MCP サーバーはアプリの起動時に組み込まれるため、オン・オフの切り替えは再起動するまで反映されません。',
+  'system.storage.hint.per_request': '{driver} ドライバーはリクエストごとにすべて消えるため、フィルターが一切作動しません。counters.driver（SHIELDON_COUNTERS_DRIVER）を database にするか、すべてのプロセスで共有するキャッシュを渡して cache にしてください。',
+  'system.storage.hint.undefined': 'このストアまたは接続が設定で渡されていません（database.connection、counters.cache）。詳しくは下のヘルスチェックを参照してください。',
+  'system.hint.restNotRouted': 'アプリの起動時に REST API がオフだったため、組み込まれていません。アプリを再起動してください。',
+  'system.state.not_routed': '再起動するまで組み込まれません',
+  'system.state.auth_mode.gate': 'アプリのユーザー（アプリ自身の権限チェック）',
+  'system.row.php': 'ランタイム',
+  'system.row.laravel': 'フレームワーク',
+  'system.row.environment': '実行環境',
+  'system.row.config_cached': '起動時に読み込んだ設定',
+  'system.row.routes_cached': '起動時に組み込んだルート',
+  'system.row.mcp_package': 'MCP サーバーあり',
+  'mcp.status.not_routed': 'この移植版ではまだ使えません',
+  'mcp.disabledHint': 'この移植版にはまだ MCP サーバーがありません。',
+  'mcp.notRoutedHint': 'この移植版にはまだ MCP サーバーがありません。',
+  'mcp.install': 'この移植版ではまだ使えません',
+  'apiDocs.status.not_routed': '再起動するまで組み込まれません',
+  'apiDocs.disabledHint': 'REST API はアプリの設定でオフになっています。オンにすると次の内容を提供します。',
+  'apiDocs.notRoutedHint': 'アプリの起動時に REST API がオフだったため、組み込まれていません。アプリを再起動してください。',
+  'apiDocs.mcp.limit.never_block': 'サーバー自身のアドレス（edge.never_block の設定）',
+  'apiDocs.mcp.noSchemas': 'この移植版にはまだ MCP サーバーがないため、ツールはパラメーターなしで一覧表示されます。',
 } satisfies PortMessages;

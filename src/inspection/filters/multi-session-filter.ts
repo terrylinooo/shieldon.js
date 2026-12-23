@@ -70,7 +70,7 @@ export class MultiSessionFilter implements Stage, Resettable {
       id: 'multi_session',
       name: 'Sessions per client',
       description:
-        "Challenges a client that opens more sessions than allowed, as bots dropping their cookies do. Needs the session middleware to run before Shieldon's; people behind one shared address share the limit. One counter write per request with a session.",
+        "Challenges a client that opens more sessions than allowed, as bots dropping their cookies do. Needs the session id the middleware's sessionId option reads from the app's sessions; people behind one shared address share the limit. One counter write per request with a session.",
       kind: StageKind.Filter,
       verdicts: [Action.Challenge],
       cost: StageCost.Counters,

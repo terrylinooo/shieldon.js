@@ -1,7 +1,10 @@
 /*
  * This port's words over the copied messages (PANEL.md, "Intended
- * differences"): the System page and the hints it shows speak of Node.js,
- * the app's options and this port, not of PHP, Laravel, .env or artisan.
+ * differences"): every key the contract lists as speaking of the PHP
+ * package (contracts/panel/README.md, "The frontend's own words"), and a
+ * few more of the System page, speak of Node.js, the app's options, its
+ * static settings and pipeline, and this port's commands, not of PHP,
+ * Laravel, .env, config/shieldon.php or artisan.
  */
 import type { PortMessages } from './types';
 
@@ -15,7 +18,7 @@ export default {
   'system.storage.hint.single_server': '프로세스 하나로 도는 단일 서버라면 괜찮습니다. 프로세스가 여럿이거나 로드 밸런서 뒤에 있으면 각자 따로 세기 때문에, 여러 서버로 나뉜 요청이 제한을 피해 갑니다. 데이터베이스 서버나 공유 캐시를 사용하세요.',
   'system.storage.custom': 'Shieldon 대신 앱이 직접 넘긴 저장소:',
   'mcp.notInstalledHint': '이 포트에는 아직 MCP 서버가 없습니다.',
-  'logo.configured': '앱의 패널 옵션에서 설정',
+  'logo.configured': '앱에서 설정',
   'edge.unreadable': '동기화 상태를 읽을 수 없습니다. "npx shieldon migrate"를 실행하세요.',
   'secret.hintConfig': '여기에 저장된 값이 아니라 앱이 전달한 정적 설정에서 가져온 값입니다. 여기에서 입력한 값은 암호화되어 저장되며 다시 표시되지 않습니다.',
   'system.storage.hint.uncached': '모든 요청이 캐시된 사본 없이 저장된 설정을 읽습니다. 작동은 하지만 요청마다 읽기가 한 번씩 실행됩니다.',
@@ -29,4 +32,40 @@ export default {
   'probes.intro': '그룹과 패턴은 Shieldon에 기본으로 포함되어 있으며, 앱의 정적 설정에서 교체(probes.catalogue)하거나 추가(probes.extra)할 수 있습니다. 위의 옵션에서 그룹을 끄고 직접 만든 패턴과 예외를 추가할 수 있으며, 이후 릴리스에서 추가되는 그룹은 켜진 상태로 적용됩니다. 앱의 라우트가 패턴보다 우선하지만, 싱글 페이지 앱이나 모든 경로를 받는 라우트는 어떤 경로에든 응답합니다. 실제로 제공하는 경로는 예외로 등록하세요.',
   'blocklist.keepBanNote': '이후 never_block은 현재 적용 중인 전체 목록과 함께 데이터베이스에 저장되므로, 나중에 앱의 정적 설정을 변경해도 엣지 방화벽 페이지에서 “설정 파일 값 사용”을 누르기 전까지는 적용되지 않습니다.',
   'ranges.manualList': '{edge}는 매주 새 주소에 목록을 게시합니다. 아래에서 편집하세요.',
+  'edgePage.intro': '영구 차단을 Cloudflare, AWS WAF, Google Cloud Armor 또는 Azure WAF로 전송합니다. 여기에서 저장한 값은 다음 동기화부터 앱이 주는 정적 설정의 값을 대신하며, “설정 파일 값 사용”을 누르면 원래 값으로 돌아갑니다.',
+  'edgePage.proxyNone': '없음: 방화벽의 VisitorFactory가 클라이언트 IP를 결정합니다.',
+  'edgePage.proxyHint': '여기가 아니라 앱 설정(trustedProxies.preset 또는 SHIELDON_TRUSTED_PROXY_PRESET)에서 지정하며, 방화벽과 이 페이지가 같은 값을 읽습니다. 값이 잘못되면 모든 방문자의 IP가 엣지의 주소로 잡힙니다.',
+  'help.edge.sync_on_change': '끄면 예약된 SyncEdge만 변경 내용을 전송합니다.',
+  'help.edge.skip_trusted_bots': 'Googlebot처럼 “신뢰할 수 있는 크롤러” 단계가 검증한 크롤러입니다.',
+  'help.edge.providers.google.credentials': 'networksecurity.addressGroups.get, .update와 networksecurity.operations.get 권한만 있는 서비스 계정의 JSON 키입니다. 키 파일 경로는 앱이 주는 정적 설정에서만 지정할 수 있습니다.',
+  'ranges.intro': 'Shieldon에 포함된 범위이거나, 앱이 EdgeRanges.write()로 불러올 디렉터리에 쓴 더 새로운 사본입니다. 각 서버는 시작할 때 자기 사본을 읽습니다.',
+  'settings.intro': '변경 내용은 다음 요청부터 적용됩니다. 여기에서 변경한 값은 앱이 주는 정적 설정의 값을 대신하며, “설정 파일 값 사용”을 누르면 원래 값으로 돌아갑니다.',
+  'components.stored': '여기에서 저장해 앱의 파이프라인을 덮어쓴 항목: 순서(옮긴 경우)와 “여기에서 설정함”으로 표시된 켜기/끄기. 나머지는 모두 설정 파일을 따릅니다.',
+  'stage.rule_list.description': '규칙 페이지, API, BanIp으로 등록한 허용과 차단, 그리고 챌린지를 받은 방문자의 임시 차단을 적용합니다. 허용된 주소는 이후의 구성 요소를 모두 건너뛰고, 임시 차단된 주소는 차단이 끝나거나 CAPTCHA를 통과할 때까지 챌린지를 받습니다. 요청마다 데이터베이스를 한 번 조회합니다.',
+  'stage.honeypot.description': '프런트엔드 빌드가 스크립트 안에 숨겨 둔 미끼 URL(TrapGenerator로 생성) 중 하나를 요청한 클라이언트를 메서드와 관계없이 차단합니다. 사람은 이 URL에 접근하지 않으며, 스크립트에서 URL을 뽑아내는 스캐너와 봇만 요청합니다. 요청은 거부되고 주소는 차단되며, 기본 차단 기간은 하루입니다. 다른 사이트를 위해 브라우저가 보낸 요청(다른 사람의 페이지에 있는 이미지 등)은 거부만 하고, 해당 옵션을 켜지 않는 한 차단하지 않습니다. 따라서 기본 설정에서는 누군가 함정을 삽입해 방문자를 차단당하게 만들 수 없습니다. IP 허용 목록, 저장된 규칙, 신뢰할 수 있는 크롤러는 자신이 통과시킨 방문자가 이 단계를 건너뛰게 하므로, 이 단계는 그보다 아래에 두세요. 크롤러라고 주장하지만 검증되지 않은 클라이언트는 최대 10분 동안만 차단됩니다. 함정 파일이 생기기 전까지는 아무것도 하지 않습니다. 메모리에서 검사합니다.',
+  'stage.header.description': '다음 두 경우에 요청을 거부합니다. rules.header.deny 설정(앱이 주는 정적 설정)에 지정한 헤더에 해당 문자열 중 하나가 포함된 경우, 그리고 필수 헤더 목록에 있는 헤더가 없거나 비어 있는 경우입니다. 헤더 이름과 문자열은 대소문자를 구분하지 않고 비교하며, 문자열은 정규 표현식이 아닌 일반 텍스트로서 값의 어느 위치에 있든 일치합니다. 두 목록 모두 기본적으로 비어 있으므로 목록을 채우기 전까지는 아무것도 거부하지 않습니다. 메모리에서 검사합니다.',
+  'stage.cookie.description': '브라우저에서 스크립트가 설정하는 쿠키 없이 계속 페이지를 요청하는 클라이언트에 챌린지를 요구합니다. 레이아웃에 cookieFilter.script()가 있어야 하며, 없으면 모든 방문자가 몇 번의 요청 후 챌린지를 받습니다.',
+  'stage.multi_session.description': '쿠키를 버리는 봇처럼 허용치보다 많은 세션을 여는 클라이언트에 챌린지를 요구합니다. 미들웨어의 sessionId 옵션으로 앱의 세션을 읽어야 하며, 하나의 공유 주소를 쓰는 사람들은 한도를 함께 씁니다.',
+  'system.configCached': '설정은 앱이 시작될 때 읽으므로, 환경 변수를 바꾸면 다시 시작한 뒤에야 적용됩니다.',
+  'system.routesCached': '패널, REST API, MCP 서버는 앱이 시작될 때 연결되므로, 켜거나 끄면 다시 시작한 뒤에야 적용됩니다.',
+  'system.storage.hint.per_request': '{driver} 드라이버는 요청이 끝날 때마다 모든 것을 잊어버리므로 어떤 필터도 작동하지 않습니다. counters.driver(SHIELDON_COUNTERS_DRIVER)를 database로 설정하거나, 모든 프로세스가 함께 쓰는 캐시를 주고 cache로 설정하세요.',
+  'system.storage.hint.undefined': '저장소나 연결이 설정에 주어지지 않았습니다(database.connection, counters.cache). 자세한 내용은 아래 상태 점검을 확인하세요.',
+  'system.hint.restNotRouted': '앱이 시작될 때 REST API가 꺼져 있어 연결되지 않았습니다. 앱을 다시 시작하세요.',
+  'system.state.not_routed': '다시 시작하기 전까지 연결되지 않음',
+  'system.state.auth_mode.gate': '앱의 사용자(앱 자체의 권한 확인)',
+  'system.row.php': '런타임',
+  'system.row.laravel': '프레임워크',
+  'system.row.environment': '실행 환경',
+  'system.row.config_cached': '시작할 때 읽은 설정',
+  'system.row.routes_cached': '시작할 때 연결한 라우트',
+  'system.row.mcp_package': 'MCP 서버 제공',
+  'mcp.status.not_routed': '이 포트에서는 아직 제공되지 않음',
+  'mcp.disabledHint': '이 포트에는 아직 MCP 서버가 없습니다.',
+  'mcp.notRoutedHint': '이 포트에는 아직 MCP 서버가 없습니다.',
+  'mcp.install': '이 포트에서는 아직 제공되지 않음',
+  'apiDocs.status.not_routed': '다시 시작하기 전까지 연결되지 않음',
+  'apiDocs.disabledHint': 'REST API가 앱의 설정에서 꺼져 있습니다. 켜면 다음 내용을 제공합니다.',
+  'apiDocs.notRoutedHint': '앱이 시작될 때 REST API가 꺼져 있어 연결되지 않았습니다. 앱을 다시 시작하세요.',
+  'apiDocs.mcp.limit.never_block': '서버 자신의 주소(edge.never_block 설정)',
+  'apiDocs.mcp.noSchemas': '이 포트에는 아직 MCP 서버가 없으므로 도구가 매개변수 없이 표시됩니다.',
 } satisfies PortMessages;

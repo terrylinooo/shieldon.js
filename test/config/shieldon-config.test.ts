@@ -55,6 +55,7 @@ describe('resolveShieldonConfig', () => {
         routes: null,
         resolver: null,
       },
+      trustedProxies: { preset: null, proxies: [], rangesDirectory: null },
     });
   });
 
@@ -369,6 +370,92 @@ describe("the firewall's pipeline", () => {
   });
 });
 
+describe('trustedProxies', () => {
+  const memory = { database: { driver: 'memory' } } as const;
+
+  it('names the edge in front of the site, its extra proxies and where its refreshed ranges are', () => {
+    expect(
+      resolveShieldonConfig(
+        {
+          ...memory,
+          trustedProxies: {
+            preset: ' Cloudflare ',
+            proxies: ['10.0.0.0/8', '192.0.2.1'],
+            rangesDirectory: '/var/ranges',
+          },
+        },
+        {},
+      ).trustedProxies,
+    ).toEqual({ preset: 'cloudflare', proxies: ['10.0.0.0/8', '192.0.2.1'], rangesDirectory: '/var/ranges' });
+    // None, empty or null: the connection's address, and the environment's preset when the config gives none.
+    for (const trustedProxies of [{ preset: null }, { preset: '' }, {}]) {
+      expect(resolveShieldonConfig({ ...memory, trustedProxies }, {}).trustedProxies.preset).toBeNull();
+      expect(
+        resolveShieldonConfig({ ...memory, trustedProxies }, { SHIELDON_TRUSTED_PROXY_PRESET: 'azure' }).trustedProxies
+          .preset,
+      ).toBe('azure');
+    }
+    expect(resolveShieldonConfig(memory, { SHIELDON_TRUSTED_PROXY_PRESET: '' }).trustedProxies.preset).toBeNull();
+  });
+
+  it('refuses each that does not fit, by name', () => {
+    for (const [trustedProxies, env, message, key] of [
+      [
+        { preset: 'fastly' },
+        {},
+        'trustedProxies.preset must be cloudflare, aws, google (or gcp) or azure, "fastly" given.',
+        'trustedProxies.preset',
+      ],
+      [
+        {},
+        { SHIELDON_TRUSTED_PROXY_PRESET: 'akamai' },
+        'SHIELDON_TRUSTED_PROXY_PRESET (trustedProxies.preset) must be cloudflare, aws, google (or gcp) or azure, "akamai" given.',
+        'trustedProxies.preset',
+      ],
+      [{ preset: 1 }, {}, 'trustedProxies.preset must be a string.', 'trustedProxies.preset'],
+      [
+        { proxies: '10.0.0.0/8' },
+        {},
+        'trustedProxies.proxies must be a list of addresses and CIDR ranges.',
+        'trustedProxies.proxies',
+      ],
+      [
+        { proxies: ['10.0.0.0/8', 'proxy.local'] },
+        {},
+        'Every entry of trustedProxies.proxies must be an IP address or CIDR range, "proxy.local" given.',
+        'trustedProxies.proxies',
+      ],
+      [
+        { proxies: [8] },
+        {},
+        'Every entry of trustedProxies.proxies must be an IP address or CIDR range, 8 given.',
+        'trustedProxies.proxies',
+      ],
+      [
+        { rangesDirectory: '' },
+        {},
+        'trustedProxies.rangesDirectory must be a directory path.',
+        'trustedProxies.rangesDirectory',
+      ],
+      [
+        { rangesDirectory: 1 },
+        {},
+        'trustedProxies.rangesDirectory must be a directory path.',
+        'trustedProxies.rangesDirectory',
+      ],
+      [{ header: 'X-Real-IP' }, {}, 'Unknown config key "trustedProxies.header".', 'trustedProxies.header'],
+    ] as const) {
+      expect(refusal({ ...memory, trustedProxies }, env)).toEqual({ message, key });
+    }
+
+    // The panel's own VisitorFactory is gone: the firewall's, from trustedProxies, serves both.
+    expect(refusal({ ...memory, panel: { secretKey: SECRET, visitors: {} } })).toEqual({
+      message: 'Unknown config key "panel.visitors".',
+      key: 'panel.visitors',
+    });
+  });
+});
+
 describe('the SHIELDON_* variables', () => {
   const env: ShieldonEnv = {
     SHIELDON_DB_DRIVER: 'sqlite',
@@ -379,6 +466,7 @@ describe('the SHIELDON_* variables', () => {
     SHIELDON_PANEL_PATH: '/env-panel',
     SHIELDON_PANEL_SECRET_KEY: 'an-environment-secret-key-0123456789abc',
     SHIELDON_PANEL_SESSION_MINUTES: '45',
+    SHIELDON_TRUSTED_PROXY_PRESET: 'gcp',
   };
 
   it('name a key each', () => {
@@ -401,6 +489,7 @@ describe('the SHIELDON_* variables', () => {
       path: '/env-panel',
       sessionMinutes: 45,
     });
+    expect(resolved.trustedProxies.preset).toBe('google');
   });
 
   it('lose to the config: a key the config sets wins over its variable', () => {
@@ -417,6 +506,10 @@ describe('the SHIELDON_* variables', () => {
     expect(resolved.counters.driver).toBe('database');
     expect(resolved.sessions.driver).toBe('database');
     expect(resolved.panel).toEqual({ secretKey: SECRET, path: '/config-panel', sessionMinutes: 10 });
+    expect(
+      resolveShieldonConfig({ database: { driver: 'memory' }, trustedProxies: { preset: 'aws' } }, env).trustedProxies
+        .preset,
+    ).toBe('aws');
   });
 
   it('count as unset when empty, and are refused by the name of the variable', () => {

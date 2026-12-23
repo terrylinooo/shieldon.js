@@ -221,6 +221,8 @@ export { EdgeLog, type EdgeReport } from './edge/edge-log.js';
 export { EdgeProviders, type EdgeBlocklistFactory, type EdgeProviderSettings } from './edge/edge-providers.js';
 export { EdgeResponse, type EdgeJsonArray } from './edge/edge-response.js';
 export { EdgeSafety, type EdgeSafetyOptions } from './edge/edge-safety.js';
+export { desiredBlocklistFor, edgeSafetyFor } from './edge/edge-setup.js';
+export { EdgeSyncOnChange, type EdgeSyncOnChangeOptions } from './edge/edge-sync-on-change.js';
 export { EdgeSet, type EdgeSetOptions } from './edge/edge-set.js';
 export { EdgeSync } from './edge/edge-sync.js';
 export { EdgeSyncFailedError } from './edge/edge-sync-failed.js';
@@ -387,6 +389,7 @@ export { InvalidConfigError } from './config/invalid-config.js';
 export {
   Shieldon,
   type ShieldonDrivers,
+  type ShieldonEdgeSetup,
   type ShieldonFirewallOptions,
   type ShieldonPanelSetup,
   type ShieldonMiddlewareParts,
@@ -401,5 +404,6 @@ export {
   type ShieldonConfig,
   type ShieldonEnv,
   type StoreConfig,
+  type TrustedProxiesConfig,
 } from './config/shieldon-config.js';
 export { shieldonCli, type ShieldonCliOptions } from './cli/shieldon-cli.js';

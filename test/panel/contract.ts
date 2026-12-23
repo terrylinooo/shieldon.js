@@ -84,13 +84,17 @@ function normalize(name: string, value: string): string {
 
 /** Whether `actual` matches an expected value, placeholders included. */
 export function matches(expected: unknown, actual: unknown): boolean {
-  if (typeof expected === 'string' && /^<(any|ecosystem)(:[a-z|]+)?>$/.test(expected)) {
-    if (expected === '<any>' || expected === '<ecosystem>') {
+  // `<any>` and `<ecosystem>` match any value; `<any:string|null>` (or `<ecosystem:...>`) one of those types.
+  const placeholder = typeof expected === 'string' ? /^<(?:any|ecosystem)(?::([a-z|]+))?>$/.exec(expected) : null;
+
+  if (placeholder !== null) {
+    const types = placeholder[1];
+
+    if (types === undefined) {
       return true;
     }
 
-    return expected
-      .slice(5, -1)
+    return types
       .split('|')
       .some((type) => {
         switch (type) {

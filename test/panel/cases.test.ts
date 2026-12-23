@@ -6,8 +6,8 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { readCase } from './contract.js';
-import { replay } from './replay.js';
+import { type CaseStep, readCase } from './contract.js';
+import { portExpected, replay, signIn } from './replay.js';
 import { loadSeed } from './seed.js';
 import { closeServers, contract } from './support.js';
 
@@ -129,6 +129,33 @@ describe('the contract cases', () => {
 
     expect(inScope.filter((item) => item.later.length > 0).map((item) => item.name)).toEqual([]);
     expect(inScope).toHaveLength(IN_SCOPE);
+  });
+
+  it("compares a built-in stage's description as this port's own, and a component's as recorded", () => {
+    const [step] = readCase('getPipeline').steps as [CaseStep];
+    const stages = (portExpected(step).expected.body as { stages: { source: string; description: string }[] }).stages;
+    const recorded = (step.expected.body as { stages: { description: string }[] }).stages;
+
+    expect(stages.filter((stage) => stage.source === 'panel').map((stage) => stage.description)).toEqual([
+      'The admin area of the old site moved; nobody should ask for it.',
+      '',
+    ]);
+    expect(stages.filter((stage) => stage.source !== 'panel').every((stage) => stage.description === '<ecosystem>')).toBe(true);
+    expect(recorded.some((stage) => stage.description.includes('shieldon:ban'))).toBe(true);
+    const [settings] = readCase('getSettings').steps as [CaseStep];
+    expect(portExpected(settings)).toBe(settings);
+  });
+
+  it("words the built-in stages' descriptions for this package, naming none of the PHP package's commands", async () => {
+    const client = await signIn(await loadSeed(), readCase('getPipeline').actor.user);
+    const [step] = readCase('getPipeline').steps as [CaseStep];
+    const answer = await client.send(step.request);
+    const stages = (JSON.parse(answer.text) as { stages: { id: string; source: string; description: string }[] }).stages;
+    const builtin = stages.filter((stage) => stage.source === 'builtin');
+
+    expect(builtin.map((stage) => stage.id)).toContain('rule_list');
+    expect(builtin.filter((stage) => /artisan|shieldon:[a-z]|x-shieldon::|config\/shieldon\.php|Laravel|session middleware/.test(stage.description))).toEqual([]);
+    expect(builtin.find((stage) => stage.id === 'honeypot')?.description).toContain('TrapGenerator');
   });
 
   for (const { name, recorded } of replayed) {

@@ -42,6 +42,7 @@ import type { SecretBox } from '../contracts/secret-box.js';
 import type { SettingsRepository } from '../contracts/settings-repository.js';
 import { FetchEdgeHttp } from '../edge/fetch-edge-http.js';
 import type { InspectionPipeline } from '../inspection/inspection-pipeline.js';
+import type { Stage } from '../inspection/stage.js';
 import type { SettingsTree } from '../settings/settings.js';
 import { InMemoryEdgeStateRepository } from '../storage/in-memory-edge-state-repository.js';
 import { InMemoryLogRepository } from '../storage/in-memory-log-repository.js';
@@ -179,7 +180,12 @@ export interface PanelOptions {
    * @experimental Until the panel edits the ranges: it may change in a minor release.
    */
   edgeRanges?: EdgeRangesSource;
-  /** The trusted-proxy preset of the firewall's VisitorFactory, shown on the Edge page: none by default. */
+  /**
+   * The trusted-proxy preset shown on the Edge page: by default the edge
+   * `visitors` was built for (VisitorFactory.forEdge()), none for any
+   * other factory. Give the firewall's own `visitors` rather than this,
+   * so the page shows the preset that decides the client IP.
+   */
   trustedProxy?: string | null;
   /** How the app was set up, for the System page. */
   system?: PanelSystemOptions;
@@ -384,11 +390,15 @@ export class Panel {
         : new SettingsLoader(options.settings ?? new InMemorySettingsRepository(), options.staticSettings);
     const settingsStore = loader.repository;
     const settings = new PanelSettings(loader, options.settingsSecrets ?? new KeyedSecretBox(options.secretKey, 'shieldon settings'));
+    // The stages the firewall runs, for the crawlers its trusted-crawler stage verified.
+    const stages = async (): Promise<readonly Stage[]> =>
+      given instanceof ArrangedPipeline ? (await given.current()).stages : (given?.list() ?? []);
     const edge = new PanelEdge(
       settings,
       options.edgeState ?? new InMemoryEdgeStateRepository(),
       options.edgeHttp ?? new FetchEdgeHttp(),
-      options.trustedProxy ?? null,
+      options.trustedProxy ?? this.visitors.edge,
+      stages,
     );
     const logging = options.logs !== undefined;
     const pipeline =

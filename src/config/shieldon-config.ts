@@ -6,9 +6,11 @@ import type { ComponentRepository } from '../contracts/component-repository.js';
 import type { HostnameResolver } from '../contracts/hostname-resolver.js';
 import { DatabaseDriver } from '../enums/database-driver.js';
 import { StoreDriver } from '../enums/store-driver.js';
+import { type TrustedEdge, trustedEdgeFromName } from '../enums/trusted-edge.js';
 import { InvalidArgumentError } from '../errors.js';
 import { TrapFile } from '../honeypot/trap-file.js';
 import { TrapSet } from '../honeypot/trap-set.js';
+import { IpRange } from '../net/ip-range.js';
 import type { PanelOptions } from '../panel/panel.js';
 import { StageRegistry, type StageMap } from '../pipeline/stage-registry.js';
 import type { SettingsTree } from '../settings/settings.js';
@@ -54,12 +56,38 @@ export interface PanelConfig {
   locale?: string;
   /** Where the sessions are kept (`SHIELDON_PANEL_SESSIONS_DRIVER`). */
   sessions?: StoreConfig;
-  /** The objects of PanelOptions a JSON file cannot hold. */
-  visitors?: NonNullable<PanelOptions['visitors']>;
+  /** The objects of PanelOptions a JSON file cannot hold (the client IP comes from `trustedProxies`, as the firewall's). */
   hasher?: NonNullable<PanelOptions['hasher']>;
   nonce?: NonNullable<PanelOptions['nonce']>;
   logos?: NonNullable<PanelOptions['logos']>;
   audit?: NonNullable<PanelOptions['audit']>;
+}
+
+/**
+ * How the client's address is read behind an edge network or a proxy (PHP
+ * `shieldon.trusted_proxies`): the firewall's VisitorFactory
+ * (Shieldon.visitors, which middleware() gives) and the panel's are built
+ * from it, so both see the same client and the panel shows the preset in
+ * force.
+ */
+export interface TrustedProxiesConfig {
+  /**
+   * The edge network in front of the site: cloudflare, aws, google (or
+   * gcp) or azure (`SHIELDON_TRUSTED_PROXY_PRESET`). Its published ranges
+   * are trusted and its header carries the client's address
+   * (VisitorFactory.forEdge()). None by default: the client is the
+   * connection's address, or the last untrusted entry of X-Forwarded-For
+   * when it comes from one of `proxies`.
+   */
+  preset?: string | null;
+  /** Addresses and CIDR ranges of what sits between the edge and the server, such as a load balancer's subnet. */
+  proxies?: readonly string[];
+  /**
+   * The directory EdgeRanges.write() keeps the refreshed ranges in: the
+   * preset's ranges are loaded from it when create() runs, and the Edge
+   * ranges page lists its copies. The ranges Shieldon ships by default.
+   */
+  rangesDirectory?: string | null;
 }
 
 /**
@@ -110,6 +138,8 @@ export interface ShieldonConfig {
   routes?: AppRoutes;
   /** The DNS lookups of the reverse-DNS and trusted-crawler stages: a SystemResolver by default. */
   resolver?: HostnameResolver;
+  /** How the client's address is read behind an edge network or a proxy: the connection's address by default. */
+  trustedProxies?: TrustedProxiesConfig;
 }
 
 /** The environment variables read: `process.env` by default. */
@@ -133,6 +163,17 @@ export interface ResolvedStore {
 export type ResolvedPanelConfig = Readonly<
   Pick<PanelOptions, 'secretKey'> & Omit<PanelConfig, 'secretKey' | 'sessions'>
 >;
+
+/**
+ * How the client's address is read, checked.
+ *
+ * @internal Not exported from the package root.
+ */
+export interface ResolvedTrustedProxies {
+  readonly preset: TrustedEdge | null;
+  readonly proxies: readonly string[];
+  readonly rangesDirectory: string | null;
+}
 
 /**
  * Where every table is kept, checked.
@@ -161,6 +202,7 @@ export interface ResolvedShieldonConfig {
   readonly clock: Clock | null;
   /** The firewall's pipeline: its stages, static settings and what its stages are built with. */
   readonly pipeline: ResolvedPipelineConfig;
+  readonly trustedProxies: ResolvedTrustedProxies;
 }
 
 /**
@@ -187,12 +229,25 @@ export const SHIELDON_ENV = Object.freeze({
   SHIELDON_PANEL_PATH: 'panel.path',
   SHIELDON_PANEL_SECRET_KEY: 'panel.secretKey',
   SHIELDON_PANEL_SESSION_MINUTES: 'panel.sessionMinutes',
+  SHIELDON_TRUSTED_PROXY_PRESET: 'trustedProxies.preset',
 } as const);
 
 const PREFIX = /^(?:[A-Za-z_][A-Za-z0-9_]{0,31})?$/;
 
 const KEYS: Readonly<Record<string, readonly string[]>> = {
-  '': ['database', 'counters', 'panel', 'clock', 'stages', 'settings', 'components', 'traps', 'routes', 'resolver'],
+  '': [
+    'database',
+    'counters',
+    'panel',
+    'clock',
+    'stages',
+    'settings',
+    'components',
+    'traps',
+    'routes',
+    'resolver',
+    'trustedProxies',
+  ],
   database: ['driver', 'path', 'connection', 'prefix'],
   counters: ['driver', 'cache'],
   panel: [
@@ -204,13 +259,13 @@ const KEYS: Readonly<Record<string, readonly string[]>> = {
     'appName',
     'locale',
     'sessions',
-    'visitors',
     'hasher',
     'nonce',
     'logos',
     'audit',
   ],
   'panel.sessions': ['driver', 'cache'],
+  trustedProxies: ['preset', 'proxies', 'rangesDirectory'],
 };
 
 type Section = Readonly<Record<string, unknown>>;
@@ -552,7 +607,7 @@ function panel(given: Section | null, sources: Sources): ResolvedPanelConfig | n
     }
   }
 
-  for (const name of ['visitors', 'hasher', 'nonce', 'logos', 'audit']) {
+  for (const name of ['hasher', 'nonce', 'logos', 'audit']) {
     if (options[name] !== undefined) {
       resolved[name] = options[name];
     }
@@ -596,7 +651,62 @@ export function resolveShieldonConfig(config: ShieldonConfig, env: ShieldonEnv =
     panel: panel(panelSection, sources),
     clock: clock as Clock | null,
     pipeline: pipeline(given),
+    trustedProxies: trustedProxies(section(given['trustedProxies'], 'trustedProxies'), sources),
   };
+}
+
+/** The trusted proxies: the preset named (from the config or SHIELDON_TRUSTED_PROXY_PRESET), the proxies a list of addresses and ranges. */
+function trustedProxies(given: Section, sources: Sources): ResolvedTrustedProxies {
+  // An empty preset, as an empty variable gives, counts as none.
+  const picked = sources.pick(
+    given['preset'] === null || given['preset'] === '' ? undefined : given['preset'],
+    'trustedProxies.preset',
+  );
+  let preset: TrustedEdge | null = null;
+
+  if (picked !== null) {
+    const name = String(string(picked));
+
+    try {
+      preset = trustedEdgeFromName(name);
+    } catch {
+      throw new InvalidConfigError(
+        `${picked.label} must be cloudflare, aws, google (or gcp) or azure, ${shown(name)}.`,
+        'trustedProxies.preset',
+      );
+    }
+  }
+
+  const proxies: unknown = given['proxies'] ?? [];
+
+  if (!Array.isArray(proxies)) {
+    throw new InvalidConfigError(
+      'trustedProxies.proxies must be a list of addresses and CIDR ranges.',
+      'trustedProxies.proxies',
+    );
+  }
+
+  for (const proxy of proxies as unknown[]) {
+    try {
+      IpRange.parse(proxy as string);
+    } catch {
+      throw new InvalidConfigError(
+        `Every entry of trustedProxies.proxies must be an IP address or CIDR range, ${shown(proxy)}.`,
+        'trustedProxies.proxies',
+      );
+    }
+  }
+
+  const directory = given['rangesDirectory'] ?? null;
+
+  if (directory !== null && (typeof directory !== 'string' || directory === '')) {
+    throw new InvalidConfigError(
+      'trustedProxies.rangesDirectory must be a directory path.',
+      'trustedProxies.rangesDirectory',
+    );
+  }
+
+  return { preset, proxies: [...(proxies as string[])], rangesDirectory: directory };
 }
 
 /** The config's pipeline: its stages checked as StageRegistry.from() reads them, and the objects the stages are built with. */

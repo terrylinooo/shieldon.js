@@ -25,6 +25,9 @@ export interface VisitorFactoryOptions {
   appendingProxies?: Iterable<string>;
 }
 
+/** The edge each factory forEdge() built is for: a frozen factory keeps no field for it. */
+const EDGES = new WeakMap<VisitorFactory, TrustedEdge>();
+
 /** A site behind an edge network (VisitorFactory.forEdge()). */
 export interface ForEdgeOptions {
   /** The edge's ranges; the ones Shieldon ships when left out (EdgeRanges.load() gives refreshed ones). */
@@ -121,13 +124,24 @@ export class VisitorFactory {
    */
   static forEdge(edge: TrustedEdge, options: ForEdgeOptions = {}): VisitorFactory {
     const ranges = options.ranges ?? EdgeRanges.shipped(edge);
-
-    return new VisitorFactory({
+    const factory = new VisitorFactory({
       trustedProxies: [...ranges.ranges, ...(options.proxies ?? [])],
       forwardedHeader: trustedEdgeHeader(edge),
       trailingHops: trustedEdgeTrailingHops(edge),
       appendingProxies: ranges.ranges,
     });
+
+    EDGES.set(factory, edge);
+
+    return factory;
+  }
+
+  /**
+   * The edge network this factory was built for by forEdge(), the
+   * trusted-proxy preset the admin panel shows; null for any other.
+   */
+  get edge(): TrustedEdge | null {
+    return EDGES.get(this) ?? null;
   }
 
   /**

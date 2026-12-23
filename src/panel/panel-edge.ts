@@ -4,10 +4,12 @@ import type { EdgeStateRepository } from '../contracts/edge-state-repository.js'
 import { EdgeEntry } from '../edge/edge-entry.js';
 import { EdgeLog } from '../edge/edge-log.js';
 import { EdgeProviders } from '../edge/edge-providers.js';
-import { EdgeSafety } from '../edge/edge-safety.js';
+import type { EdgeSafety } from '../edge/edge-safety.js';
+import { edgeSafetyFor } from '../edge/edge-setup.js';
 import { InvalidEdgeSettingError } from '../edge/invalid-edge-setting.js';
 import { EdgeExclusion } from '../enums/edge-exclusion.js';
 import { RuleType } from '../enums/rule-type.js';
+import type { Stage } from '../inspection/stage.js';
 import { SettingType } from '../enums/setting-type.js';
 import type { Rule } from '../rules/rule.js';
 import type { Settings } from '../settings/settings.js';
@@ -103,6 +105,8 @@ export class PanelEdge {
     private readonly http: EdgeHttp,
     /** The trusted-proxy preset of the app's VisitorFactory, for the Edge page; null for none. */
     readonly trustedProxy: string | null = null,
+    /** The stages the firewall runs, for the crawlers its trusted-crawler stage verified; none by default. */
+    private readonly stages: () => Promise<readonly Stage[]> = () => Promise.resolve([]),
   ) {}
 
   /** The drivers named in `edge.drivers`, lower case, once each; "gcp" is "google". */
@@ -184,15 +188,13 @@ export class PanelEdge {
   }
 
   /**
-   * The exclusions in force: special-purpose ranges, `edge.never_block`
-   * and the allow list (each an address or range: the settings' schema
-   * checked them).
+   * The exclusions in force, as the firewall's sync applies them
+   * (edgeSafetyFor()): special-purpose ranges, `edge.never_block`, the
+   * allow list and, while `edge.skip_trusted_bots` is on and the
+   * trusted-crawler stage runs, the crawlers it verified.
    */
-  static safety(settings: Settings): EdgeSafety {
-    return new EdgeSafety({
-      neverBlock: settings.strings('edge.never_block'),
-      allowed: settings.strings('rules.ip.allow'),
-    });
+  async safety(settings: Settings): Promise<EdgeSafety> {
+    return edgeSafetyFor(settings, await this.stages());
   }
 
   /**
@@ -273,7 +275,7 @@ export class PanelEdge {
       };
     });
     const holders = await this.state.holders([...cidrs]);
-    const safety = PanelEdge.safety(settings);
+    const safety = await this.safety(settings);
     const classified: { rule: Rule; states: ProviderEdgeState[] }[] = [];
 
     for (const { rule, entries } of own) {

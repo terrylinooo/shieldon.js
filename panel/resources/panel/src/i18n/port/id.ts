@@ -1,7 +1,10 @@
 /*
  * This port's words over the copied messages (PANEL.md, "Intended
- * differences"): the System page and the hints it shows speak of Node.js,
- * the app's options and this port, not of PHP, Laravel, .env or artisan.
+ * differences"): every key the contract lists as speaking of the PHP
+ * package (contracts/panel/README.md, "The frontend's own words"), and a
+ * few more of the System page, speak of Node.js, the app's options, its
+ * static settings and pipeline, and this port's commands, not of PHP,
+ * Laravel, .env, config/shieldon.php or artisan.
  */
 import type { PortMessages } from './types';
 
@@ -15,7 +18,7 @@ export default {
   'system.storage.hint.single_server': 'Aman di satu server yang menjalankan satu proses. Dengan beberapa proses, atau di belakang load balancer, masing-masing menghitung sendiri, dan permintaan yang tersebar ke banyak server lolos di bawah batas: gunakan server database atau cache bersama.',
   'system.storage.custom': 'Penyimpanan milik aplikasi, diberikan sebagai pengganti milik Shieldon:',
   'mcp.notInstalledHint': 'Server MCP belum tersedia di port ini.',
-  'logo.configured': 'Diatur di opsi panel aplikasi',
+  'logo.configured': 'Diatur oleh aplikasi',
   'edge.unreadable': 'Status sinkronisasi tidak dapat dibaca. Jalankan "npx shieldon migrate".',
   'secret.hintConfig': 'Berasal dari pengaturan statis yang diberikan aplikasi, tidak disimpan di sini. Nilai yang dimasukkan di sini disimpan terenkripsi dan tidak pernah ditampilkan lagi.',
   'system.storage.hint.uncached': 'Setiap permintaan membaca pengaturan yang tersimpan, tanpa salinan cache: tetap berfungsi, dengan biaya satu pembacaan per permintaan.',
@@ -29,4 +32,40 @@ export default {
   'probes.intro': 'Grup dan polanya disertakan dalam Shieldon; pengaturan statis aplikasi dapat menggantinya (probes.catalogue) atau menambahkannya (probes.extra). Nonaktifkan grup, serta tambahkan pola dan pengecualian Anda sendiri, di opsi di atas; grup yang ditambahkan pada rilis berikutnya dalam keadaan aktif. Route aplikasi Anda selalu mengalahkan pola, tetapi aplikasi satu halaman (SPA) atau route catch-all menjawab semua jalur: daftarkan jalur yang benar-benar dilayaninya sebagai pengecualian.',
   'blocklist.keepBanNote': 'never_block kemudian disimpan di basis data dengan seluruh daftar yang berlaku, sehingga perubahan berikutnya pada pengaturan statis aplikasi baru berlaku setelah “Gunakan nilai konfigurasi” di halaman Firewall edge.',
   'ranges.manualList': '{edge} menerbitkan daftarnya di alamat baru setiap minggu: sunting di bawah.',
+  'edgePage.intro': 'Kirim blokir permanen ke Cloudflare, AWS WAF, Google Cloud Armor, atau Azure WAF. Nilai yang disimpan di sini menggantikan nilai di pengaturan statis yang diberikan aplikasi mulai sinkronisasi berikutnya; “Gunakan nilai konfigurasi” mengembalikan nilai tersebut.',
+  'edgePage.proxyNone': 'Tidak ada: VisitorFactory milik firewall yang menentukan IP klien.',
+  'edgePage.proxyHint': 'Diatur di konfigurasi aplikasi (trustedProxies.preset atau SHIELDON_TRUSTED_PROXY_PRESET), bukan di sini; firewall dan halaman ini membaca nilai yang sama. Nilai yang salah akan membuat setiap pengunjung tercatat dengan alamat edge.',
+  'help.edge.sync_on_change': 'Jika tidak, hanya SyncEdge terjadwal yang mengirim perubahan.',
+  'help.edge.skip_trusted_bots': 'Crawler yang diverifikasi tahap “Crawler tepercaya”, seperti Googlebot.',
+  'help.edge.providers.google.credentials': 'Kunci JSON akun layanan yang hanya memiliki networksecurity.addressGroups.get, .update, dan networksecurity.operations.get. Jalur ke file kunci hanya dapat diatur di pengaturan statis yang diberikan aplikasi.',
+  'ranges.intro': 'Rentang yang disertakan Shieldon, atau salinan yang lebih baru yang ditulis aplikasi dengan EdgeRanges.write() ke direktori tempat aplikasi memuatnya: setiap server membaca salinannya sendiri saat mulai berjalan.',
+  'settings.intro': 'Perubahan berlaku mulai permintaan berikutnya. Nilai yang diubah di sini menggantikan nilai di pengaturan statis yang diberikan aplikasi; “Gunakan nilai konfigurasi” mengembalikan nilai tersebut.',
+  'components.stored': 'Disimpan di sini, menimpa pipeline aplikasi: urutan, jika diubah, dan status aktif yang bertanda “Diatur di sini”. Selebihnya mengikuti konfigurasi.',
+  'stage.rule_list.description': 'Menerapkan izin dan blokir dari halaman Aturan, API, dan BanIp, serta blokir sementara bagi pengunjung yang diminta verifikasi. Alamat yang diizinkan melewati semua komponen berikutnya; alamat yang diblokir sementara diminta verifikasi sampai blokirnya berakhir atau lolos CAPTCHA. Satu kueri basis data per permintaan.',
+  'stage.honeypot.description': 'Memblokir klien yang meminta salah satu URL umpan yang disembunyikan build front-end Anda di dalam skripnya (dibuat dengan TrapGenerator), apa pun metodenya. Manusia tidak pernah membuka URL tersebut: hanya pemindai dan bot yang mengambil URL dari skrip yang memintanya. Permintaan ditolak dan alamatnya diblokir, secara default selama satu hari. Permintaan browser yang dibuat untuk situs lain, seperti gambar di halaman milik orang lain, ditolak tetapi tidak diblokir kecuali Anda mengaktifkan opsi itu, sehingga secara default tidak ada yang bisa membuat pengunjung Anda diblokir dengan menyematkan jebakan. Letakkan di bawah daftar izin IP, aturan tersimpan, dan crawler tepercaya, yang membuat pengunjungnya melewati tahap ini; klien yang mengaku sebagai crawler tetapi tidak dapat diverifikasi diblokir paling lama 10 menit. Tidak melakukan apa pun sampai file jebakan tersedia. Diperiksa di memori.',
+  'stage.header.description': 'Menolak permintaan dalam dua kasus: header yang disebut di pengaturan rules.header.deny (pengaturan statis aplikasi) mengandung salah satu string-nya, atau header dalam daftar Header wajib tidak ada atau kosong. Nama header dan string dibandingkan tanpa membedakan huruf besar dan kecil, dan string cocok di bagian mana pun dari nilai, sebagai teks biasa, bukan ekspresi reguler. Kedua daftar kosong secara default, jadi tahap ini tidak menolak apa pun sampai Anda mengisi salah satunya. Diperiksa di memori.',
+  'stage.cookie.description': 'Meminta verifikasi dari klien yang terus meminta halaman tanpa cookie yang dipasang skrip di browser. Memerlukan cookieFilter.script() di layout Anda; jika tidak, setiap pengunjung akan diminta verifikasi setelah beberapa permintaan.',
+  'stage.multi_session.description': 'Meminta verifikasi dari klien yang membuka sesi melebihi batas, seperti yang dilakukan bot yang membuang cookie-nya. Memerlukan opsi sessionId pada middleware, yang membaca sesi aplikasi; orang-orang di balik satu alamat bersama berbagi batas yang sama.',
+  'system.configCached': 'Konfigurasi dibaca saat aplikasi mulai berjalan, jadi perubahan variabel lingkungan baru berlaku setelah aplikasi dimulai ulang.',
+  'system.routesCached': 'Panel, REST API, dan server MCP dipasang saat aplikasi mulai berjalan, jadi menyalakan atau mematikannya baru berlaku setelah aplikasi dimulai ulang.',
+  'system.storage.hint.per_request': 'Driver {driver} melupakan semuanya setelah setiap permintaan, sehingga tidak ada filter yang pernah terpicu. Atur counters.driver (SHIELDON_COUNTERS_DRIVER) ke database, atau ke cache dengan cache yang dipakai bersama oleh semua proses.',
+  'system.storage.hint.undefined': 'Penyimpanan atau koneksi tidak diberikan di konfigurasi (database.connection, counters.cache); pemeriksaan kesehatan di bawah menjelaskan lebih lanjut.',
+  'system.hint.restNotRouted': 'REST API mati saat aplikasi mulai berjalan, jadi belum dipasang. Mulai ulang aplikasi.',
+  'system.state.not_routed': 'Belum dipasang sampai dimulai ulang',
+  'system.state.auth_mode.gate': 'Pengguna aplikasi (pemeriksaan akses milik aplikasi)',
+  'system.row.php': 'Runtime',
+  'system.row.laravel': 'Framework',
+  'system.row.environment': 'Lingkungan',
+  'system.row.config_cached': 'Konfigurasi dibaca saat mulai',
+  'system.row.routes_cached': 'Rute dipasang saat mulai',
+  'system.row.mcp_package': 'Server MCP tersedia',
+  'mcp.status.not_routed': 'Belum tersedia di port ini',
+  'mcp.disabledHint': 'Server MCP belum tersedia di port ini.',
+  'mcp.notRoutedHint': 'Server MCP belum tersedia di port ini.',
+  'mcp.install': 'Belum tersedia di port ini',
+  'apiDocs.status.not_routed': 'Belum dipasang sampai dimulai ulang',
+  'apiDocs.disabledHint': 'REST API dimatikan di konfigurasi aplikasi. Inilah yang disajikannya setelah dinyalakan.',
+  'apiDocs.notRoutedHint': 'REST API mati saat aplikasi mulai berjalan, jadi belum dipasang. Mulai ulang aplikasi.',
+  'apiDocs.mcp.limit.never_block': 'alamat milik server sendiri (pengaturan edge.never_block);',
+  'apiDocs.mcp.noSchemas': 'Server MCP belum tersedia di port ini, jadi alat ditampilkan tanpa parameternya.',
 } satisfies PortMessages;

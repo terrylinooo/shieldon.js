@@ -1,7 +1,10 @@
 /*
  * This port's words over the copied messages (PANEL.md, "Intended
- * differences"): the System page and the hints it shows speak of Node.js,
- * the app's options and this port, not of PHP, Laravel, .env or artisan.
+ * differences"): every key the contract lists as speaking of the PHP
+ * package (contracts/panel/README.md, "The frontend's own words"), and a
+ * few more of the System page, speak of Node.js, the app's options, its
+ * static settings and pipeline, and this port's commands, not of PHP,
+ * Laravel, .env, config/shieldon.php or artisan.
  */
 import type { PortMessages } from './types';
 
@@ -15,7 +18,7 @@ export default {
   'system.storage.hint.single_server': 'Ổn trên một máy chủ chạy một tiến trình. Khi có nhiều tiến trình, hoặc sau bộ cân bằng tải, mỗi nơi đếm riêng, và các yêu cầu chia ra nhiều máy chủ sẽ lọt dưới giới hạn: hãy dùng máy chủ cơ sở dữ liệu hoặc bộ nhớ đệm dùng chung.',
   'system.storage.custom': 'Kho lưu trữ riêng của ứng dụng, được đưa vào thay cho của Shieldon:',
   'mcp.notInstalledHint': 'Bản chuyển này chưa có máy chủ MCP.',
-  'logo.configured': 'Đặt trong tùy chọn bảng quản trị của ứng dụng',
+  'logo.configured': 'Do ứng dụng thiết lập',
   'edge.unreadable': 'Không đọc được trạng thái đồng bộ. Hãy chạy "npx shieldon migrate".',
   'secret.hintConfig': 'Lấy từ cài đặt tĩnh mà ứng dụng cung cấp, không lưu ở đây. Giá trị nhập ở đây sẽ được mã hóa khi lưu và không bao giờ hiển thị lại.',
   'system.storage.hint.uncached': 'Mọi yêu cầu đều đọc cài đặt đã lưu, không có bản sao trong bộ nhớ đệm: vẫn hoạt động, nhưng tốn một lần đọc cho mỗi yêu cầu.',
@@ -29,4 +32,40 @@ export default {
   'probes.intro': 'Các nhóm và mẫu của chúng đi kèm Shieldon; cấu hình tĩnh của ứng dụng có thể thay thế (probes.catalogue) hoặc bổ sung (probes.extra). Bạn có thể tắt nhóm, thêm mẫu và ngoại lệ của riêng mình trong phần tùy chọn ở trên; nhóm mới do phiên bản sau thêm vào sẽ được bật. Route của ứng dụng luôn được ưu tiên hơn mẫu, nhưng ứng dụng một trang (SPA) hoặc route bắt mọi đường dẫn sẽ trả lời mọi đường dẫn: hãy liệt kê các đường dẫn nó thực sự phục vụ vào mục ngoại lệ.',
   'blocklist.keepBanNote': 'Khi đó never_block được lưu trong cơ sở dữ liệu cùng toàn bộ danh sách đang áp dụng, nên thay đổi sau này trong cấu hình tĩnh của ứng dụng chỉ có hiệu lực sau khi chọn “Dùng giá trị cấu hình” trên trang Tường lửa biên.',
   'ranges.manualList': '{edge} công bố danh sách ở một địa chỉ mới mỗi tuần: hãy sửa nó bên dưới.',
+  'edgePage.intro': 'Đẩy các lệnh chặn vĩnh viễn lên Cloudflare, AWS WAF, Google Cloud Armor hoặc Azure WAF. Giá trị lưu ở đây sẽ thay cho giá trị trong cài đặt tĩnh mà ứng dụng cung cấp kể từ lần đồng bộ tiếp theo; “Dùng giá trị cấu hình” sẽ khôi phục giá trị đó.',
+  'edgePage.proxyNone': 'Không có: VisitorFactory của tường lửa quyết định IP của máy khách.',
+  'edgePage.proxyHint': 'Đặt trong cấu hình của ứng dụng (trustedProxies.preset, hoặc SHIELDON_TRUSTED_PROXY_PRESET), không phải ở đây; tường lửa và trang này đọc cùng một giá trị. Đặt sai thì mọi khách truy cập sẽ mang địa chỉ của mạng biên.',
+  'help.edge.sync_on_change': 'Nếu tắt, chỉ lệnh SyncEdge chạy theo lịch mới đẩy thay đổi lên.',
+  'help.edge.skip_trusted_bots': 'Các trình thu thập dữ liệu đã được bước “Trình thu thập dữ liệu tin cậy” xác minh, như Googlebot.',
+  'help.edge.providers.google.credentials': 'Khóa JSON của một tài khoản dịch vụ chỉ có quyền networksecurity.addressGroups.get, .update và networksecurity.operations.get. Đường dẫn tới tệp khóa chỉ có thể đặt trong cài đặt tĩnh mà ứng dụng cung cấp.',
+  'ranges.intro': 'Các dải đi kèm Shieldon, hoặc bản mới hơn mà ứng dụng ghi bằng EdgeRanges.write() vào thư mục nó tải từ đó: mỗi máy chủ đọc bản của mình khi khởi động.',
+  'settings.intro': 'Thay đổi có hiệu lực từ yêu cầu tiếp theo. Giá trị thay đổi ở đây sẽ thay cho giá trị trong cài đặt tĩnh mà ứng dụng cung cấp; “Dùng giá trị cấu hình” sẽ khôi phục giá trị đó.',
+  'components.stored': 'Đã lưu ở đây, ghi đè quy trình kiểm tra của ứng dụng: thứ tự (nếu đã thay đổi) và các trạng thái bật/tắt có ghi “Đặt tại đây”. Mọi thứ khác vẫn theo cấu hình.',
+  'stage.rule_list.description': 'Áp dụng các quy tắc cho phép và chặn từ trang Quy tắc, từ API và BanIp, cùng các lệnh chặn tạm thời của khách truy cập phải xác minh. Địa chỉ được cho phép sẽ bỏ qua mọi thành phần phía sau; địa chỉ bị chặn tạm thời phải xác minh cho đến khi hết hạn chặn hoặc vượt qua CAPTCHA. Một lần truy vấn cơ sở dữ liệu cho mỗi yêu cầu.',
+  'stage.honeypot.description': 'Chặn máy khách truy cập một trong các URL mồi mà bản build front-end của bạn giấu trong các script (do TrapGenerator tạo ra), với bất kỳ phương thức nào. Không người thật nào đi theo các URL này: chỉ công cụ quét và bot trích URL từ script mới truy cập chúng. Yêu cầu bị từ chối và địa chỉ bị chặn, mặc định trong một ngày. Yêu cầu của trình duyệt được tạo từ một trang web khác, chẳng hạn một hình ảnh trên trang của người khác, sẽ bị từ chối nhưng không bị chặn, trừ khi bạn bật tùy chọn đó, nên mặc định không ai có thể khiến khách truy cập của bạn bị chặn bằng cách nhúng bẫy. Hãy đặt nó dưới danh sách cho phép IP, quy tắc đã lưu và trình thu thập dữ liệu tin cậy, vì khách truy cập được các thành phần đó cho qua sẽ bỏ qua nó; máy khách tự nhận là trình thu thập dữ liệu nhưng không xác minh được sẽ bị chặn tối đa 10 phút. Không làm gì cho đến khi tệp bẫy tồn tại. Kiểm tra trong bộ nhớ.',
+  'stage.header.description': 'Từ chối yêu cầu trong hai trường hợp: một header có tên trong cài đặt rules.header.deny (cài đặt tĩnh của ứng dụng) chứa một trong các chuỗi đã khai báo, hoặc một header trong danh sách Header bắt buộc bị thiếu hoặc để trống. Tên header và chuỗi được so sánh không phân biệt chữ hoa chữ thường, và chuỗi được khớp ở bất kỳ vị trí nào trong giá trị, dưới dạng văn bản thường, không phải biểu thức chính quy. Mặc định cả hai danh sách đều trống, nên nó không từ chối gì cho đến khi bạn điền vào một danh sách. Kiểm tra trong bộ nhớ.',
+  'stage.cookie.description': 'Yêu cầu xác minh với máy khách liên tục tải trang mà không có cookie do script đặt trong trình duyệt. Cần có cookieFilter.script() trong layout, nếu không mọi khách truy cập sẽ phải xác minh sau vài yêu cầu.',
+  'stage.multi_session.description': 'Yêu cầu xác minh với máy khách mở nhiều phiên hơn mức cho phép, như các bot bỏ cookie. Cần tùy chọn sessionId của middleware để đọc session của ứng dụng; những người dùng chung một địa chỉ sẽ dùng chung giới hạn.',
+  'system.configCached': 'Cấu hình được đọc khi ứng dụng khởi động, nên thay đổi biến môi trường chỉ có hiệu lực sau khi khởi động lại.',
+  'system.routesCached': 'Bảng quản trị, REST API và máy chủ MCP được gắn vào khi ứng dụng khởi động, nên bật hay tắt chúng chỉ có hiệu lực sau khi khởi động lại.',
+  'system.storage.hint.per_request': 'Driver {driver} quên mọi thứ sau mỗi yêu cầu, nên không bộ lọc nào được kích hoạt. Hãy đặt counters.driver (SHIELDON_COUNTERS_DRIVER) thành database, hoặc thành cache với một bộ nhớ đệm mà mọi tiến trình dùng chung.',
+  'system.storage.hint.undefined': 'Kho lưu trữ hoặc kết nối không được cung cấp trong cấu hình (database.connection, counters.cache); các bước kiểm tra bên dưới cho biết thêm.',
+  'system.hint.restNotRouted': 'REST API đang tắt khi ứng dụng khởi động, nên chưa được gắn vào. Hãy khởi động lại ứng dụng.',
+  'system.state.not_routed': 'Chưa gắn vào cho đến khi khởi động lại',
+  'system.state.auth_mode.gate': 'Người dùng của ứng dụng (ứng dụng tự kiểm tra quyền truy cập)',
+  'system.row.php': 'Môi trường chạy',
+  'system.row.laravel': 'Framework',
+  'system.row.environment': 'Môi trường',
+  'system.row.config_cached': 'Cấu hình đọc lúc khởi động',
+  'system.row.routes_cached': 'Route gắn vào lúc khởi động',
+  'system.row.mcp_package': 'Có máy chủ MCP',
+  'mcp.status.not_routed': 'Bản chuyển này chưa có',
+  'mcp.disabledHint': 'Bản chuyển này chưa có máy chủ MCP.',
+  'mcp.notRoutedHint': 'Bản chuyển này chưa có máy chủ MCP.',
+  'mcp.install': 'Bản chuyển này chưa có',
+  'apiDocs.status.not_routed': 'Chưa gắn vào cho đến khi khởi động lại',
+  'apiDocs.disabledHint': 'REST API đang tắt trong cấu hình của ứng dụng. Đây là những gì nó cung cấp khi được bật.',
+  'apiDocs.notRoutedHint': 'REST API đang tắt khi ứng dụng khởi động, nên chưa được gắn vào. Hãy khởi động lại ứng dụng.',
+  'apiDocs.mcp.limit.never_block': 'các địa chỉ của chính máy chủ (cài đặt edge.never_block);',
+  'apiDocs.mcp.noSchemas': 'Bản chuyển này chưa có máy chủ MCP, nên các công cụ được liệt kê không kèm tham số.',
 } satisfies PortMessages;

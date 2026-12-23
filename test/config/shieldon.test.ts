@@ -380,13 +380,17 @@ describe('what Shieldon builds over the stores', () => {
     expect(options.pipeline).toBe(shieldon.pipeline);
     expect(options.staticSettings).toBeUndefined();
     expect(options.trustedProxy).toBeUndefined();
+    // The firewall's own VisitorFactory, so the panel reads the client IP as it does.
+    expect(options.visitors).toBe(shieldon.visitors);
+    expect(shieldon.middleware().visitors).toBe(shieldon.visitors);
+    expect(options.edgeRanges).toBeInstanceOf(LoadedEdgeRanges);
 
     // A pipeline built by hand is described instead, with the static settings.
     const pipeline = new InspectionPipeline([]);
     const edgeRanges = new LoadedEdgeRanges();
-    const given = shieldon.panelOptions({ pipeline, trustedProxy: 'cloudflare', edgeRanges });
+    const given = shieldon.panelOptions({ pipeline, edgeRanges });
 
-    expect(given).toMatchObject({ pipeline, staticSettings: {}, trustedProxy: 'cloudflare', edgeRanges });
+    expect(given).toMatchObject({ pipeline, staticSettings: {}, edgeRanges });
     // With the configured components, which the components table keeps.
     expect(given.components).toBe(shieldon.stores.components);
     expect(shieldon.stores.components).toBeInstanceOf(SqlComponentRepository);

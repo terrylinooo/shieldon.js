@@ -27,8 +27,8 @@ export class PanelSettings {
   constructor(
     /** Reads the settings in force, as the firewall reads them. */
     readonly loader: SettingsLoader,
-    /** Opens the stored credentials. */
-    readonly secrets: SecretBox,
+    /** Opens the stored credentials; null when there is no key to open them with (a stored one is then unreadable). */
+    readonly secrets: SecretBox | null,
   ) {
     this.schema = loader.schema;
   }

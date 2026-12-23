@@ -1,7 +1,10 @@
 /*
  * This port's words over the copied messages (PANEL.md, "Intended
- * differences"): the System page and the hints it shows speak of Node.js,
- * the app's options and this port, not of PHP, Laravel, .env or artisan.
+ * differences"): every key the contract lists as speaking of the PHP
+ * package (contracts/panel/README.md, "The frontend's own words"), and a
+ * few more of the System page, speak of Node.js, the app's options, its
+ * static settings and pipeline, and this port's commands, not of PHP,
+ * Laravel, .env, config/shieldon.php or artisan.
  */
 import type { PortMessages } from './types';
 
@@ -15,7 +18,7 @@ export default {
   'system.storage.hint.single_server': '只运行一个进程的单台服务器没有问题。有多个进程或位于负载均衡器后面时，各自分别计数，分散到各服务器的请求就能绕过限制：请改用数据库服务器或共享缓存。',
   'system.storage.custom': '应用自己提供、替代 Shieldon 默认的存储：',
   'mcp.notInstalledHint': '此移植版本还没有 MCP 服务器。',
-  'logo.configured': '在应用的后台选项中设置',
+  'logo.configured': '由应用设置',
   'edge.unreadable': '无法读取同步状态。请运行“npx shieldon migrate”。',
   'secret.hintConfig': '来自应用提供的静态设置，没有存在这里。在这里输入的新值会加密保存，之后不再显示。',
   'system.storage.hint.uncached': '每个请求都会读取保存的设置，没有缓存副本：可以运行，代价是每个请求多读取一次。',
@@ -29,4 +32,40 @@ export default {
   'probes.intro': '分组和其中的模式随 Shieldon 提供；应用的静态设置可以整份替换（probes.catalogue），或另外添加（probes.extra）。要关闭分组、添加自己的模式和例外，请在上面的选项中设置；之后版本新增的分组默认开启。网站自己的路由优先于模式，但单页应用或接住所有路径的路由会响应每个路径：它真正提供的路径请列为例外。',
   'blocklist.keepBanNote': '之后 never_block 会把当前生效的整份清单存进数据库，所以日后改应用的静态设置，要到边缘防火墙页点「使用配置文件的值」才会生效。',
   'ranges.manualList': '{edge} 每周都在新的网址发布清单：请在下方编辑。',
+  'edgePage.intro': '把永久封禁推送到 Cloudflare、AWS WAF、Google Cloud Armor 或 Azure WAF。在这里保存的值会从下一次同步起取代应用给出的静态设置；点“使用配置文件的值”即可改回。',
+  'edgePage.proxyNone': '无：由防火墙的 VisitorFactory 决定客户端 IP。',
+  'edgePage.proxyHint': '请在应用的配置中设置（trustedProxies.preset，或 SHIELDON_TRUSTED_PROXY_PRESET），不在这里修改；防火墙和本页读取的是同一个值。设错会让每个访客都变成边缘网络的地址。',
+  'help.edge.sync_on_change': '关闭时，只有定时的 SyncEdge 会推送更改。',
+  'help.edge.skip_trusted_bots': '“信任的爬虫”验证过的爬虫，例如 Googlebot。',
+  'help.edge.providers.google.credentials': '服务账号的 JSON 密钥，该账号只有 networksecurity.addressGroups.get、.update 和 networksecurity.operations.get 权限。密钥文件的路径只能在应用给出的静态设置中指定。',
+  'ranges.intro': '使用 Shieldon 自带的范围，或应用用 EdgeRanges.write() 写入加载目录的较新版本：每台服务器在启动时读取自己的那份。',
+  'settings.intro': '更改从下一个请求开始生效。在这里改的值会替代应用给出的静态设置；点击“使用配置文件的值”可以改回来。',
+  'components.stored': '已在这里保存并覆盖应用检查流程的：移动过的顺序，以及标记为“在这里设置”的开关。其余都按配置文件。',
+  'stage.rule_list.description': '应用「规则」页面、API 和 BanIp 创建的允许与封禁，以及被要求验证的访客所受的临时封禁。被允许的地址会跳过之后的所有组件；临时封禁的地址会被要求验证，直到封禁结束或通过 CAPTCHA。每个请求一次数据库查询。',
+  'stage.honeypot.description': '封禁请求诱饵网址的客户端，不论用哪种 method。这些网址由 TrapGenerator 生成，在前端构建时藏进网站的脚本里。真人不会访问它们，只有从脚本里抓网址的扫描器和机器人才会请求。请求会被拒绝，地址会被封禁，默认一天。浏览器替别的网站发出的请求（例如别人网页上的图片）只会被拒绝、不会封禁，除非你开启这个选项；所以默认情况下没人能靠嵌入诱饵网址让你的访客被封禁。请放在 IP 允许列表、已保存的规则和信任的爬虫下面，它们放行的访客就不会经过这里；自称爬虫但无法验证的客户端最多封禁 10 分钟。诱饵文件存在之前不做任何事。在内存中检查。',
+  'stage.header.description': '两种情况会拒绝请求：rules.header.deny 设置（应用给出的静态设置）指定的请求头，值中含有列表里的任一字符串；或“必须有的请求头”中的请求头不存在、或值只有空白。请求头名称和字符串都不区分大小写；字符串出现在值的任何位置即算匹配，是普通文本，不是正则表达式。两个列表默认都是空的，填写之前不会拒绝任何请求。在内存中比对。',
+  'stage.cookie.description': '一直没有带着浏览器脚本设置的 cookie 来请求页面的客户端，会被要求验证。布局中必须放置 cookieFilter.script()，否则每个访客请求几次后都会被要求验证。',
+  'stage.multi_session.description': '打开的 session 超过上限的客户端（例如丢弃 cookie 的机器人）会被要求验证。需要中间件的 sessionId 选项读出应用的 session；共用同一个地址的人会共用这个上限。',
+  'system.configCached': '配置在应用启动时读取，所以改了环境变量之后，要重新启动才会生效。',
+  'system.routesCached': '后台、REST API 和 MCP 服务器在应用启动时挂载，所以开关它们之后，要重新启动才会生效。',
+  'system.storage.hint.per_request': '{driver} driver 在每个请求结束后清空，过滤器永远不会触发。请把 counters.driver（SHIELDON_COUNTERS_DRIVER）设为 database，或设为 cache 并提供每个进程共用的缓存。',
+  'system.storage.hint.undefined': '配置中没有提供这个存储或连接（database.connection、counters.cache），下方的健康检查有更多说明。',
+  'system.hint.restNotRouted': '应用启动时 REST API 是关闭的，所以还没有挂载。请重新启动应用。',
+  'system.state.not_routed': '重新启动前不会挂载',
+  'system.state.auth_mode.gate': '应用自己的用户（由应用自行检查权限）',
+  'system.row.php': '运行时',
+  'system.row.laravel': '框架',
+  'system.row.environment': '运行环境',
+  'system.row.config_cached': '配置在启动时读取',
+  'system.row.routes_cached': '路由在启动时挂载',
+  'system.row.mcp_package': '提供 MCP 服务器',
+  'mcp.status.not_routed': '此移植版本暂不提供',
+  'mcp.disabledHint': '此移植版本还没有 MCP 服务器。',
+  'mcp.notRoutedHint': '此移植版本还没有 MCP 服务器。',
+  'mcp.install': '此移植版本暂不提供',
+  'apiDocs.status.not_routed': '重新启动前不会挂载',
+  'apiDocs.disabledHint': 'REST API 在应用的配置中关闭了。以下是开启后它提供的内容。',
+  'apiDocs.notRoutedHint': '应用启动时 REST API 是关闭的，所以还没有挂载。请重新启动应用。',
+  'apiDocs.mcp.limit.never_block': '服务器自己的地址（edge.never_block 设置）；',
+  'apiDocs.mcp.noSchemas': '此移植版本还没有 MCP 服务器，所以列出的工具不含参数。',
 } satisfies PortMessages;

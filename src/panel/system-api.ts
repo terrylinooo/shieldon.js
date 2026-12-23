@@ -225,7 +225,10 @@ export class SystemApi {
       row('mcp', 'not_installed', 'status'),
       setting('captcha_driver', 'captcha.driver', 'text'),
       ...(await this.pipelineRows(settings)),
-      row('trusted_proxy', this.data.edge.trustedProxy, 'text'),
+      row('trusted_proxy', this.data.edge.trustedProxy, 'text', {
+        config: 'trustedProxies.preset',
+        env: 'SHIELDON_TRUSTED_PROXY_PRESET',
+      }),
     ];
     const drivers = settings === null ? [] : PanelEdge.drivers(settings);
 

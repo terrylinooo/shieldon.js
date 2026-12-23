@@ -1,7 +1,10 @@
 /*
  * This port's words over the copied messages (PANEL.md, "Intended
- * differences"): the System page and the hints it shows speak of Node.js,
- * the app's options and this port, not of PHP, Laravel, .env or artisan.
+ * differences"): every key the contract lists as speaking of the PHP
+ * package (contracts/panel/README.md, "The frontend's own words"), and a
+ * few more of the System page, speak of Node.js, the app's options, its
+ * static settings and pipeline, and this port's commands, not of PHP,
+ * Laravel, .env, config/shieldon.php or artisan.
  */
 import type { PortMessages } from './types';
 
@@ -15,7 +18,7 @@ export default {
   'system.storage.hint.single_server': '只跑一個行程的單一伺服器沒問題。有多個行程或在負載平衡器後面時，每個各算各的，分散到各伺服器的請求就能躲過限制：請改用資料庫伺服器或共用的快取。',
   'system.storage.custom': '應用程式自己提供、取代 Shieldon 預設的儲存區：',
   'mcp.notInstalledHint': '這個移植版本還沒有 MCP 伺服器。',
-  'logo.configured': '在應用程式的後台選項中設定',
+  'logo.configured': '由應用程式設定',
   'edge.unreadable': '無法讀取同步狀態。請執行「npx shieldon migrate」。',
   'secret.hintConfig': '來自應用程式給的靜態設定，沒有存在這裡。在這裡輸入的新值會加密儲存，之後不會再顯示。',
   'system.storage.hint.uncached': '每個請求都會讀取儲存的設定，沒有快取副本：可以運作，代價是每個請求多讀一次。',
@@ -29,4 +32,40 @@ export default {
   'probes.intro': '群組和其中的樣式隨 Shieldon 提供；應用程式的靜態設定可以整份換掉（probes.catalogue），或另外加上（probes.extra）。要關閉群組、加上自己的樣式和例外，請在上面的選項設定；之後版本新增的群組預設開啟。網站自己的路由優先於樣式，但單頁應用程式或接住所有路徑的路由會回應每個路徑：它真正提供的路徑請列為例外。',
   'blocklist.keepBanNote': '之後 never_block 會把目前生效的整份清單存進資料庫，所以日後改應用程式的靜態設定，要到邊緣防火牆頁按「使用設定檔的值」才會生效。',
   'ranges.manualList': '{edge} 每週都在新的網址發布清單：請在下方編輯。',
+  'edgePage.intro': '把永久封鎖推送到 Cloudflare、AWS WAF、Google Cloud Armor 或 Azure WAF。在這裡儲存的值會從下一次同步起取代應用程式給的靜態設定；按「使用設定檔的值」即可改回。',
+  'edgePage.proxyNone': '無：由防火牆的 VisitorFactory 決定用戶端 IP。',
+  'edgePage.proxyHint': '請在應用程式的設定中指定（trustedProxies.preset，或 SHIELDON_TRUSTED_PROXY_PRESET），不在這裡修改；防火牆和這一頁讀的是同一個值。設錯會讓每位訪客都變成邊緣網路的位址。',
+  'help.edge.sync_on_change': '關閉時，只有排程的 SyncEdge 會推送變更。',
+  'help.edge.skip_trusted_bots': '「信任的爬蟲」驗證過的爬蟲，例如 Googlebot。',
+  'help.edge.providers.google.credentials': '服務帳戶的 JSON 金鑰，該帳戶只有 networksecurity.addressGroups.get、.update 與 networksecurity.operations.get 權限。金鑰檔的路徑只能在應用程式給的靜態設定裡指定。',
+  'ranges.intro': '使用 Shieldon 內附的範圍，或應用程式用 EdgeRanges.write() 寫進載入目錄的較新版本：每台伺服器在啟動時讀取自己的那份。',
+  'settings.intro': '變更從下一個請求開始生效。在這裡改的值會取代應用程式給的靜態設定；按「使用設定檔的值」可以改回來。',
+  'components.stored': '已在這裡儲存並蓋過應用程式檢查流程的：移動過的順序，以及標示「在這裡設定」的開關。其餘都依照設定檔。',
+  'stage.rule_list.description': '套用「規則」頁、API 與 BanIp 建立的允許與封鎖，以及被要求驗證的訪客所受的暫時封鎖。被允許的位址會跳過之後所有元件；暫時封鎖的位址會被要求驗證，直到封鎖結束或通過 CAPTCHA。每個請求一次資料庫查詢。',
+  'stage.honeypot.description': '封鎖請求誘餌網址的用戶端，不論用哪種 method。這些網址由 TrapGenerator 產生，在前端建置時藏進網站的腳本裡。真人不會點到它們，只有從腳本裡撈網址的掃描器和機器人才會請求。請求會被拒絕，位址會被封鎖，預設一天。瀏覽器替別的網站發出的請求（例如別人網頁上的圖片）只會被拒絕、不會封鎖，除非你開啟這個選項；所以預設下沒人能靠嵌入誘餌網址讓你的訪客被封鎖。請放在 IP 允許清單、已儲存的規則和信任的爬蟲下面，它們放行的訪客就不會經過這裡；自稱爬蟲但無法驗證的用戶端最多封鎖 10 分鐘。誘餌檔案存在之前不做任何事。在記憶體中檢查。',
+  'stage.header.description': '兩種情況會拒絕請求：rules.header.deny 設定（應用程式給的靜態設定）指定的標頭，值裡含有清單中的任一字串；或「必須有的標頭」中的標頭不存在、或值只有空白。標頭名稱和字串都不分大小寫；字串出現在值的任何位置就算符合，是一般文字，不是正規表示式。兩份清單預設都是空的，填寫之前不會拒絕任何請求。在記憶體中比對。',
+  'stage.cookie.description': '一直沒有帶著瀏覽器腳本設定的 cookie 來請求頁面的用戶端，會被要求驗證。版面裡必須放 cookieFilter.script()，否則每個訪客請求幾次後都會被要求驗證。',
+  'stage.multi_session.description': '開啟的 session 超過上限的用戶端（例如丟掉 cookie 的機器人）會被要求驗證。必須在中介層的 sessionId 選項讀出應用程式的 session；共用同一個位址的人會共用這個上限。',
+  'system.configCached': '設定在應用程式啟動時讀取，所以改了環境變數之後，要重新啟動才會生效。',
+  'system.routesCached': '後台、REST API 和 MCP 伺服器在應用程式啟動時掛上，所以開關它們之後，要重新啟動才會生效。',
+  'system.storage.hint.per_request': '{driver} driver 每個請求結束就清空，過濾器永遠不會觸發。請把 counters.driver（SHIELDON_COUNTERS_DRIVER）設成 database，或設成 cache 並給每個行程共用的快取。',
+  'system.storage.hint.undefined': '設定裡沒有給這個儲存區或連線（database.connection、counters.cache），下方的健康檢查有更多說明。',
+  'system.hint.restNotRouted': '應用程式啟動時 REST API 是關閉的，所以還沒掛上。請重新啟動應用程式。',
+  'system.state.not_routed': '重新啟動前不會掛上',
+  'system.state.auth_mode.gate': '網站本身的使用者（由應用程式自己檢查權限）',
+  'system.row.php': '執行環境',
+  'system.row.laravel': '框架',
+  'system.row.environment': '執行模式',
+  'system.row.config_cached': '設定在啟動時讀取',
+  'system.row.routes_cached': '路由在啟動時掛上',
+  'system.row.mcp_package': '提供 MCP 伺服器',
+  'mcp.status.not_routed': '這個移植版本還沒有',
+  'mcp.disabledHint': '這個移植版本還沒有 MCP 伺服器。',
+  'mcp.notRoutedHint': '這個移植版本還沒有 MCP 伺服器。',
+  'mcp.install': '這個移植版本還沒有',
+  'apiDocs.status.not_routed': '重新啟動前不會掛上',
+  'apiDocs.disabledHint': 'REST API 在應用程式的設定裡關閉了。以下是開啟後它提供的內容。',
+  'apiDocs.notRoutedHint': '應用程式啟動時 REST API 是關閉的，所以還沒掛上。請重新啟動應用程式。',
+  'apiDocs.mcp.limit.never_block': '伺服器自己的位址（edge.never_block 設定）；',
+  'apiDocs.mcp.noSchemas': '這個移植版本還沒有 MCP 伺服器，所以列出的工具不含參數。',
 } satisfies PortMessages;

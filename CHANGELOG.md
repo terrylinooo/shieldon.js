@@ -275,10 +275,10 @@ The first release: the port of Shieldon 3.x Core, with a middleware for
     `settingsSecrets`, `edgeState`, `edgeHttp`, `pipeline`,
     `trustedProxy` and `system` (`PanelSystemOptions`, `PanelStorage`,
     `PanelVariable`); `Shieldon.panelOptions()` passes the configured
-    stores, the audit log (`ShieldonStores.audit`) and the System page's
-    storage and `SHIELDON_*` variables, and
-    `panelOptions({ pipeline, trustedProxy })` (`ShieldonPanelSetup`) the
-    firewall's pipeline and trusted-proxy preset.
+    stores, the audit log (`ShieldonStores.audit`), the System page's
+    storage and `SHIELDON_*` variables and the firewall's `visitors`, and
+    `panelOptions({ pipeline, edgeRanges })` (`ShieldonPanelSetup`) a
+    pipeline built by hand and where the edge ranges come from.
     `InspectionPipeline.list()` gives the stages in order.
   - The System page reports this runtime (Node.js, `NODE_ENV`, the
     `SHIELDON_*` variables, where each kind of data is kept) and the
@@ -382,6 +382,50 @@ The first release: the port of Shieldon 3.x Core, with a middleware for
     the configuration.
   - Real requests through the middleware prove it, on SQLite, MySQL and
     PostgreSQL (`test/pipeline/arranged-pipeline.test.ts`).
+- The admin panel follows the panel contract 1.3.0 (PHP repository
+  f5b4092), copied with `scripts/panel-diff.sh --sync`; the frontend is
+  unchanged upstream.
+  - Every key the contract now lists as speaking of the PHP package (54,
+    on the Settings, Edge firewalls, Edge ranges, Rule components,
+    System, API keys and API docs pages) is worded for this port in all
+    15 languages, in the existing override modules: the app's static
+    settings and pipeline instead of `config/shieldon.php` and `.env`,
+    the firewall's `VisitorFactory` instead of Laravel's TrustProxies,
+    `SyncEdge`, `BanIp`, `TrapGenerator`, `cookieFilter.script()` and the
+    middleware's `sessionId` option in the stage descriptions, a restart
+    instead of `php artisan config:cache` / `route:cache`, and "not
+    available in this port yet" for the MCP server. A test holds every
+    locale to the contract's list and to no PHP word; the build in
+    `panel/public` is rebuilt.
+  - `getPipeline` sends Core's own description of each built-in stage
+    (it sent the PHP package's for `rule_list`, `honeypot` and `cookie`):
+    the contract marks `PipelineStage.description` as the server's own,
+    and the case replay compares a built-in or an app stage's as any
+    string, a component's as recorded. `MultiSessionFilter`'s
+    description names the middleware's `sessionId` option.
+  - The cases replay green (193), and every page served matches its
+    baseline with 0 pixels apart outside the contract's allow-list.
+- One setting drives the firewall and the panel:
+  - `trustedProxies` in the configuration (`preset`, `proxies`,
+    `rangesDirectory`; `SHIELDON_TRUSTED_PROXY_PRESET`, `TrustedProxiesConfig`)
+    builds `Shieldon.visitors`, the `VisitorFactory` that `middleware()`
+    and `panelOptions()` both give, so the firewall and the panel read the
+    same client IP and the Edge, Edge ranges and System pages show the
+    preset in force. `VisitorFactory.edge` says which edge `forEdge()`
+    built a factory for; the panel's `trustedProxy` defaults to it.
+  - The Edge settings reach the sync: `Shieldon.syncEdge()` builds a
+    `SyncEdge` over the listed drivers from the settings in force (stored
+    credentials opened with the panel's secret key), and
+    `Shieldon.runEdgeSync()` runs it, a dry run while `edge.dry_run` is
+    on. `edgeSafetyFor()` and `desiredBlocklistFor()` (also
+    `Shieldon.desiredBlocklist()`) build the exclusions for the sync and
+    the panel alike, so a crawler the trusted-crawler stage verified stays
+    off the edge while `edge.skip_trusted_bots` is on, and the panel shows
+    it as excluded. `EdgeSyncOnChange` (`Shieldon.edgeSyncOnChange()`,
+    PHP `QueueEdgeSync`) runs one sync soon after a ban, an unban or an
+    edge setting change while `edge.sync_on_change` is on.
+  - The Edge page's trusted-proxy hint names that key in all 15
+    languages, and a configured logo reads "Set by the app".
 
 ### Changed
 

@@ -3,7 +3,6 @@ import { Condition } from '../components/condition.js';
 import type { Clock } from '../contracts/clock.js';
 import type { RuleRepository } from '../contracts/rule-repository.js';
 import { ConditionField, conditionFieldOperators } from '../enums/condition-field.js';
-import { StageSource } from '../enums/stage-source.js';
 import { InvalidArgumentError } from '../errors.js';
 import { Visitor } from '../inspection/visitor.js';
 import { IpAddress } from '../net/ip-address.js';
@@ -29,23 +28,6 @@ const MAX_ORDER = 500;
 
 /** A request method a probe test takes (PHP `regex:/^[A-Za-z]{1,16}\z/`). */
 const METHOD = /^[A-Za-z]{1,16}$/;
-
-/**
- * The English descriptions the contract fixes for Shieldon's own stages
- * where Core's describe() words them for this package: the contract's
- * cases compare them as the PHP package gives them (README "What is
- * compared"), naming its commands and its Blade component. The frontend
- * shows its own translations of every built-in stage, not these
- * (PANEL.md, "The read-only pages").
- */
-const CONTRACT_DESCRIPTIONS: Readonly<Record<string, string>> = {
-  rule_list:
-    'Applies the allows and bans stored in the database: those made on the Rules page, with the API or shieldon:ban, and the temporary bans of challenged visitors. An allowed address skips every later stage, a banned one is denied, and a temporarily banned one is challenged until the ban ends or it passes the CAPTCHA. One database lookup per request.',
-  honeypot:
-    "Bans a client that requests one of the decoy URLs your front-end build hides in its scripts (made by shieldon:honeypot generate), whatever the method: no person follows them, so only scanners and bots that pull URLs out of scripts ask for them. The request is denied and the address banned for a day by default; a browser's request made for another site, such as an image on someone else's page, is denied but not banned unless you switch that on. Keep it below the allow list, the stored rules and the trusted crawlers, which let their visitors skip it; a client claiming to be a crawler it could not verify is banned for 10 minutes at most. Does nothing until the trap file exists. Checked in memory.",
-  cookie:
-    'Challenges clients that keep requesting pages without the cookie a script sets in the browser: clients that run no JavaScript. Needs <x-shieldon::cookie-script /> in your layout, or every visitor is challenged after a few requests; keep routes for scripts and apps out of the middleware. One counter write per request without the cookie.',
-};
 
 /** What the Rule components page reads. */
 export interface ComponentsData {
@@ -479,7 +461,7 @@ export class ComponentsApi {
     return {
       id: stage.id,
       name: stage.name,
-      description: (entry.source === StageSource.Builtin ? CONTRACT_DESCRIPTIONS[stage.id] : undefined) ?? stage.description,
+      description: stage.description,
       kind: stage.kind,
       source: entry.source,
       class: entry.stageClass?.name ?? null,
