@@ -3,6 +3,8 @@ import type { CaptchaInterface } from '../captcha/captcha-interface.js';
 import { SystemClock } from '../clock/system-clock.js';
 import type { Clock } from '../contracts/clock.js';
 import type { CounterStore } from '../contracts/counter-store.js';
+import type { AppRoutes } from '../contracts/app-routes.js';
+import type { ComponentRepository } from '../contracts/component-repository.js';
 import type { EdgeStateRepository } from '../contracts/edge-state-repository.js';
 import type { LogRepository } from '../contracts/log-repository.js';
 import type { RuleRepository } from '../contracts/rule-repository.js';
@@ -10,6 +12,8 @@ import type { SettingsRepository } from '../contracts/settings-repository.js';
 import { DatabaseDriver } from '../enums/database-driver.js';
 import { StoreDriver } from '../enums/store-driver.js';
 import { Firewall, type FirewallOptions } from '../firewall.js';
+import type { TrapFile } from '../honeypot/trap-file.js';
+import type { TrapSet } from '../honeypot/trap-set.js';
 import type { InspectionPipeline } from '../inspection/inspection-pipeline.js';
 import type { ShieldonOptions } from '../middleware/shield.js';
 import type { AccountStore } from '../panel/account-store.js';
@@ -24,6 +28,7 @@ import { SqlAccountStore } from '../panel/sql-account-store.js';
 import { SqlSessionStore } from '../panel/sql-session-store.js';
 import { SqlTwoFactorPolicyStore } from '../panel/sql-two-factor-policy-store.js';
 import type { TwoFactorPolicyStore } from '../panel/two-factor-policy-store.js';
+import type { EdgeRangesSource } from '../panel/edge-ranges-source.js';
 import { InMemoryAuditStore } from '../panel/in-memory-audit-store.js';
 import type { PanelAuditStore } from '../panel/panel-audit.js';
 import { SqlAuditStore } from '../panel/sql-audit-store.js';
@@ -93,10 +98,18 @@ export type ShieldonMiddlewareParts = Required<
 
 /** What the app gives panelOptions() of its own: what it builds outside the configuration. */
 export interface ShieldonPanelSetup {
-  /** The firewall's pipeline, whose stages the dashboard lists. */
+  /** The firewall's pipeline: the stages the dashboard and the Rule components page list. */
   pipeline?: InspectionPipeline;
   /** The trusted-proxy preset of the firewall's VisitorFactory, such as "cloudflare"; none by default. */
   trustedProxy?: string | null;
+  /** The components built in the panel; this process's memory by default (PanelOptions.components). */
+  components?: ComponentRepository;
+  /** The firewall's honeypot traps, for the Rule components page's dry run. */
+  traps?: TrapFile | TrapSet;
+  /** The app's routes, which win over a scanner probe's pattern, for the probe tester. */
+  routes?: AppRoutes;
+  /** The edge networks' ranges the Edge page lists (PanelOptions.edgeRanges). */
+  edgeRanges?: EdgeRangesSource;
 }
 
 /**
@@ -227,8 +240,11 @@ export class Shieldon {
    * configured accounts, sessions, two-factor policy and counters. Give
    * them to shieldonPanelHandler() or shieldonPanelMiddleware(). `setup`
    * gives what the app builds itself: the firewall's pipeline, whose
-   * stages the dashboard lists, and the trusted-proxy preset of its
-   * VisitorFactory ("cloudflare"), which the Edge page shows.
+   * stages the dashboard and the Components page list; the trusted-proxy
+   * preset of its VisitorFactory ("cloudflare"), which the Edge page
+   * shows; its components, honeypot traps and routes, which the dry run
+   * and the probe tester use; and where the edge networks' ranges come
+   * from, which the Edge ranges page lists.
    *
    * @throws {InvalidConfigError} when the configuration has no panel.
    */
@@ -246,6 +262,10 @@ export class Shieldon {
       ...panel,
       ...(setup.pipeline === undefined ? {} : { pipeline: setup.pipeline }),
       ...(setup.trustedProxy === undefined ? {} : { trustedProxy: setup.trustedProxy }),
+      ...(setup.components === undefined ? {} : { components: setup.components }),
+      ...(setup.traps === undefined ? {} : { traps: setup.traps }),
+      ...(setup.routes === undefined ? {} : { routes: setup.routes }),
+      ...(setup.edgeRanges === undefined ? {} : { edgeRanges: setup.edgeRanges }),
       accounts: this.stores.accounts,
       sessions: this.stores.sessions,
       twoFactorPolicy: this.stores.twoFactorPolicy,

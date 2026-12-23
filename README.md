@@ -382,9 +382,13 @@ tooling to run for it), served by this package under a path of your site,
 pages and its built files, signing in (a password, then a code from an
 authenticator app or a recovery code), the Account page (password,
 two-factor authentication, recovery codes) and the read-only pages: the
-Dashboard, Rules, Logs, Audit log, Users, Settings and System pages and
-the Edge page's setup. The System page's health checks are those of the
-PHP package's `shieldon:doctor` that apply here: each store answers a
+Dashboard, Rules, Logs, Audit log, Users, Settings and System pages, the
+Edge firewalls pages (each provider's setup, a connection test, the
+addresses it holds or waits for, and the edge networks' ranges) and the
+Rule components page (the pipeline with what is wrong with its order, a
+dry run of a request, and the scanner probes with a path tester). The
+System page's health checks are those of the PHP package's
+`shieldon:doctor` that apply here: each store answers a
 read (the accounts, sessions, two-factor policy, rules, logs, audit log
 and edge sync state), the counter store counts, the stored credentials
 open with the secret key, and warnings when there is no Owner yet (run
@@ -448,6 +452,15 @@ With Express or connect: `app.use(shieldonPanelMiddleware(panel))`, which
 passes every request outside the panel's path on. Give the panel the
 firewall's `visitors` (a `VisitorFactory` with your trusted proxies) so
 both see the same client address.
+
+The Rule components page shows the firewall's own pipeline: give it as
+`pipeline` (the same `InspectionPipeline` the firewall runs), with
+`components` (a `ComponentRepository`; `InMemoryComponentRepository` by
+default), `traps` (the honeypot's `TrapFile` or `TrapSet`) and `routes`
+(your `AppRoutes`) for its dry run and probe tester.
+`Shieldon.panelOptions({ pipeline, components, traps, routes })` passes
+them on. The order and switches the page shows over your pipeline are
+not applied to requests yet: the firewall runs the pipeline you build.
 
 The panel has its own accounts. The first Owner is created on the command
 line only, never on the web:

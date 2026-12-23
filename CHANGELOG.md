@@ -301,6 +301,30 @@ The first release: the port of Shieldon 3.x Core, with a middleware for
     Dashboard, Rules (both with mobile), Logs, Audit, Users and Settings
     screenshots match the baselines with 0 pixels apart (System is
     allow-listed).
+- The admin panel's Edge firewalls and Rule components pages, read only
+  (stage P2b): `testEdgeProvider`, `getEdgeBlocklist`, `listEdgeRanges`,
+  `getEdgeRanges`, `checkEdgeRange`, `getPipeline`, `checkPipeline`,
+  `trialPipeline`, `getProbes` and `testProbe`, as the contract gives
+  them. The pipeline is the app's (`pipeline`), with Shieldon's own
+  stages it leaves out switched off and the panel's components placed
+  as PHP's `PipelineCatalog` places them, under the stored
+  `pipeline.order`, `pipeline.enabled` and `pipeline.disabled`; the dry
+  run runs only the stages checked in memory and stores nothing; a
+  provider's test reads its list through `edgeHttp`.
+  - New: `InMemoryComponentRepository`, and the `Panel` options
+    `components`, `traps`, `routes` and `edgeRanges` (`EdgeRangesSource`,
+    `LoadedEdgeRanges`, experimental); `ShieldonPanelSetup` passes them
+    on. The dashboard's `status.stages` now lists the stages switched on
+    in that layout.
+  - The frontend's words for this port also cover the Rule components
+    page's and the Edge pages' hints no screenshot shows (the app's
+    pipeline and static settings, not `config/shieldon.php`); the
+    rewording of `edgePage.proxyNone` is taken back, since the Edge
+    baseline shows it; the build in `panel/public` is rebuilt.
+  - Every contract case of the served operations replays green (193,
+    115 of them the read-only pages', screens included), and the Edge,
+    EdgeBlocklist, EdgeRanges and Components screenshots match the
+    baselines with 0 pixels apart, as do the earlier pages.
 
 ### Changed
 

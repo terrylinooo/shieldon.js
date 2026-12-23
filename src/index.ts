@@ -99,6 +99,7 @@ export { LogQuery, type LogQueryOptions } from './logs/log-query.js';
 // Storage
 export { CacheCounterStore, type CacheCounterStoreOptions } from './storage/cache/cache-counter-store.js';
 export { FileCache, type FileCacheOptions } from './storage/file-cache.js';
+export { InMemoryComponentRepository } from './storage/in-memory-component-repository.js';
 export { InMemoryCounterStore } from './storage/in-memory-counter-store.js';
 export { InMemoryEdgeStateRepository } from './storage/in-memory-edge-state-repository.js';
 export { InMemoryLogRepository } from './storage/in-memory-log-repository.js';
@@ -355,6 +356,7 @@ export { InMemoryAccountStore } from './panel/in-memory-account-store.js';
 export { InMemorySessionStore } from './panel/in-memory-session-store.js';
 export { InMemoryTwoFactorPolicyStore } from './panel/in-memory-two-factor-policy-store.js';
 export { KeyedSecretBox } from './panel/keyed-secret-box.js';
+export { LoadedEdgeRanges, type EdgeRangesSource } from './panel/edge-ranges-source.js';
 export { Panel, type PanelOptions } from './panel/panel.js';
 export { PanelAssets, type PanelAsset } from './panel/panel-assets.js';
 export { PanelSqlSchema } from './panel/panel-sql-schema.js';

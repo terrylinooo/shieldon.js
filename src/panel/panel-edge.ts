@@ -33,6 +33,26 @@ export interface RuleEdgeState {
   providers: Record<string, 'synced' | 'excluded' | 'pending'>;
 }
 
+/**
+ * Where one permanent ban stands with one provider (PHP
+ * `EdgeStatus::forProvider()`): whether the provider held its entry after
+ * its last sync, why it is kept off (an EdgeExclusion value; null when it
+ * is pushed), and its entry as the provider stores it (null when the
+ * provider cannot hold it).
+ */
+export interface ProviderEdgeState {
+  /** The provider's name. */
+  name: string;
+  held: boolean;
+  reason: string | null;
+  cidr: string | null;
+}
+
+/** Where one permanent ban stands with one provider, with the ban. */
+export interface BanEdgeState extends ProviderEdgeState {
+  rule: Rule;
+}
+
 /** The drivers that could be built, and a safe message for each listed driver that could not. */
 export interface BuiltProviders {
   built: Map<string, EdgeBlocklist>;
@@ -128,6 +148,42 @@ export class PanelEdge {
   }
 
   /**
+   * The provider `name` (or its alias) built from `settings`, listed in
+   * `edge.drivers` or not (PHP `EdgeSetup::provider()`). Building it makes
+   * no network call.
+   *
+   * @throws {InvalidEdgeSettingError} when `name` is no driver, or its settings are empty.
+   * @throws {Error} (rejects) when its settings are malformed, or a stored credential cannot be opened.
+   */
+  async provider(settings: Settings, name: string): Promise<EdgeBlocklist> {
+    const driver = ALIASES[name] ?? name;
+    const label = DRIVERS[driver];
+
+    if (label === undefined) {
+      throw new InvalidEdgeSettingError(`"${driver}" is not an edge driver; use ${Object.keys(DRIVERS).join(', ')}.`);
+    }
+
+    const failures: Error[] = [];
+    const built = await EdgeProviders.fromSettings(this.http, await this.values(settings, driver), (error) => {
+      failures.push(error);
+    });
+
+    if (failures[0] !== undefined) {
+      throw failures[0];
+    }
+
+    const edge = built.get(driver);
+
+    if (edge === undefined) {
+      throw new InvalidEdgeSettingError(
+        `The ${label} edge has no credentials: set them on the panel's Edge firewalls page or in the app's static settings (edge.providers.${driver}).`,
+      );
+    }
+
+    return edge;
+  }
+
+  /**
    * The exclusions in force: special-purpose ranges, `edge.never_block`
    * and the allow list (each an address or range: the settings' schema
    * checked them).
@@ -151,65 +207,95 @@ export class PanelEdge {
     const drivers = PanelEdge.drivers(settings);
     const bans = drivers.length === 0 ? [] : rules.filter((rule) => rule.type === RuleType.Deny);
 
-    if (bans.length === 0) {
-      return states;
-    }
-
-    // Each entry as each built driver stores it (null: it cannot hold
-    // it), as the sync pushes it; a driver that could not be built takes
-    // it as it is.
-    const { built } = await this.providers(settings);
-    const own = new Map<string, Map<string, EdgeEntry | null>>();
-    const cidrs = new Set<string>();
-
-    for (const rule of bans) {
-      const entry = EdgeEntry.fromRule(rule);
-      const forDriver = new Map<string, EdgeEntry | null>();
-
-      for (const name of drivers) {
-        const edge = built.get(name);
-        const pushed = edge === undefined ? entry : edge.normalize(entry);
-
-        forDriver.set(name, pushed);
-        cidrs.add((pushed ?? entry).cidr);
-      }
-
-      own.set(rule.ip, forDriver);
-    }
-
-    const holders = await this.state.holders([...cidrs]);
-    const safety = PanelEdge.safety(settings);
-
-    for (const [ip, forDriver] of own) {
+    for (const { rule, states: forDriver } of await this.classify(bans, drivers, settings)) {
       let reason: string | null = null;
       const providers: RuleEdgeState['providers'] = {};
 
-      for (const [name, entry] of forDriver) {
-        const why = entry === null ? EdgeExclusion.Unsupported : await safety.exclusion(entry);
-        const held = entry !== null && (holders.get(entry.cidr) ?? []).includes(name);
-
+      for (const { name, held, reason: why } of forDriver) {
         reason ??= why;
         providers[name] = held ? 'synced' : why !== null ? 'excluded' : 'pending';
       }
 
-      const states_ = Object.values(providers);
-      const synced = states_.filter((state) => state === 'synced').length;
+      const all = Object.values(providers);
+      const synced = all.filter((state) => state === 'synced').length;
 
-      states.set(ip, {
-        state:
-          synced === states_.length
-            ? 'synced'
-            : synced > 0
-              ? 'partial'
-              : states_.includes('pending')
-                ? 'pending'
-                : 'excluded',
+      states.set(rule.ip, {
+        state: synced === all.length ? 'synced' : synced > 0 ? 'partial' : all.includes('pending') ? 'pending' : 'excluded',
         reason,
         providers,
       });
     }
 
     return states;
+  }
+
+  /**
+   * Where each of `bans` (Deny rules) stands with the provider `name`
+   * alone, in their order (PHP `EdgeStatus::forProvider()`): whether it
+   * held the entry after its last sync, why the ban is kept off it and
+   * the entry as it is pushed (null when the provider cannot hold it).
+   * The caller checks that `name` is listed.
+   */
+  async forBans(name: string, bans: readonly Rule[], settings: Settings): Promise<BanEdgeState[]> {
+    return (await this.classify(bans, [name], settings)).flatMap(({ rule, states }) =>
+      states.map((state) => ({ ...state, rule })),
+    );
+  }
+
+  /** Each of `bans`, in their order, with where it stands with each of `drivers`, in theirs. */
+  private async classify(
+    bans: readonly Rule[],
+    drivers: readonly string[],
+    settings: Settings,
+  ): Promise<{ rule: Rule; states: ProviderEdgeState[] }[]> {
+    if (bans.length === 0) {
+      return [];
+    }
+
+    // Each entry as each built driver stores it (null: it cannot hold
+    // it), as the sync pushes it; a driver that could not be built
+    // takes it as it is.
+    const { built } = await this.providers(settings);
+    const cidrs = new Set<string>();
+    const own = bans.map((rule) => {
+      const entry = EdgeEntry.fromRule(rule);
+
+      return {
+        rule,
+        entries: drivers.map((name) => {
+          const edge = built.get(name);
+          const pushed = edge === undefined ? entry : edge.normalize(entry);
+
+          cidrs.add((pushed ?? entry).cidr);
+
+          return { name, entry: pushed };
+        }),
+      };
+    });
+    const holders = await this.state.holders([...cidrs]);
+    const safety = PanelEdge.safety(settings);
+    const classified: { rule: Rule; states: ProviderEdgeState[] }[] = [];
+
+    for (const { rule, entries } of own) {
+      const states: ProviderEdgeState[] = [];
+
+      for (const { name, entry } of entries) {
+        states.push(
+          entry === null
+            ? { name, held: false, reason: EdgeExclusion.Unsupported, cidr: null }
+            : {
+                name,
+                held: (holders.get(entry.cidr) ?? []).includes(name),
+                reason: await safety.exclusion(entry),
+                cidr: entry.cidr,
+              },
+        );
+      }
+
+      classified.push({ rule, states });
+    }
+
+    return classified;
   }
 
   /**

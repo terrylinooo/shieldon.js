@@ -8,6 +8,7 @@
 panel/resources/panel/src/i18n/index.tsx
 panel/resources/panel/src/i18n/port/
 panel/resources/panel/test/apikeys.test.tsx
+panel/resources/panel/test/components.test.tsx
 panel/resources/panel/test/edge.test.tsx
 panel/resources/panel/test/edgepage.test.tsx
 panel/resources/panel/test/logo.test.tsx

@@ -29,10 +29,10 @@ const cases = readdirSync(join(contract, 'cases'))
 const replayed = cases.filter((item) => item.later.length === 0);
 
 /** How many cases replay whole. */
-const REPLAYED = 134;
+const REPLAYED = 193;
 
 /** How many of them are the read-only pages' cases, screens included. */
-const IN_SCOPE = 56;
+const IN_SCOPE = 115;
 
 /**
  * The skipped cases of a served operation, replayed up to their first
@@ -57,15 +57,13 @@ const SKIPPED: Readonly<Record<string, readonly string[]>> = {
   'getShellPage--screen-api-docs': ['getApiDocs', 'getRestOpenApi'],
   'getShellPage--screen-api-keys': ['listApiKeys'],
   'getShellPage--screen-approvals': ['listApprovals'],
-  'getShellPage--screen-components': ['getPipeline', 'getProbes'],
-  'getShellPage--screen-edge': ['listEdgeRanges'],
-  'getShellPage--screen-edge-blocklist': ['getEdgeBlocklist'],
-  'getShellPage--screen-edge-ranges': ['getEdgeRanges'],
 };
 
 /**
- * The operations of the read-only pages (P2a), with the screen cases that
- * load them: each of their cases must replay, none may wait.
+ * The operations of the read-only pages (P2a: the dashboard, rules, logs,
+ * audit, users, settings and system; P2b: the edge firewalls, their
+ * blocklists and ranges, the components and the probes), with the screen
+ * cases that load them: each of their cases must replay, none may wait.
  */
 const READ_ONLY = [
   'getDashboard',
@@ -78,6 +76,16 @@ const READ_ONLY = [
   'getSystem',
   'runNetworkChecks',
   'getEdge',
+  'testEdgeProvider',
+  'getEdgeBlocklist',
+  'listEdgeRanges',
+  'getEdgeRanges',
+  'checkEdgeRange',
+  'getPipeline',
+  'checkPipeline',
+  'trialPipeline',
+  'getProbes',
+  'testProbe',
 ];
 
 const READ_ONLY_SCREENS = [
@@ -88,6 +96,10 @@ const READ_ONLY_SCREENS = [
   'getShellPage--screen-users',
   'getShellPage--screen-settings',
   'getShellPage--screen-system',
+  'getShellPage--screen-edge',
+  'getShellPage--screen-edge-blocklist',
+  'getShellPage--screen-edge-ranges',
+  'getShellPage--screen-components',
 ];
 
 describe('the contract cases', () => {
@@ -135,10 +147,6 @@ const PARTIAL: Readonly<Record<string, number>> = {
   'getShellPage--screen-api-docs': 2,
   'getShellPage--screen-api-keys': 2,
   'getShellPage--screen-approvals': 2,
-  'getShellPage--screen-components': 2,
-  'getShellPage--screen-edge': 3,
-  'getShellPage--screen-edge-blocklist': 2,
-  'getShellPage--screen-edge-ranges': 2,
 };
 
 describe('the contract cases waiting for a later operation, up to its first step', () => {

@@ -46,6 +46,10 @@ import { SqlLogRepository } from '../../src/storage/sql/sql-log-repository.js';
 import { SqlRuleRepository } from '../../src/storage/sql/sql-rule-repository.js';
 import { SqlSchema } from '../../src/storage/sql/sql-schema.js';
 import { SqlSettingsRepository } from '../../src/storage/sql/sql-settings-repository.js';
+import { InMemoryComponentRepository } from '../../src/storage/in-memory-component-repository.js';
+import { LoadedEdgeRanges } from '../../src/panel/edge-ranges-source.js';
+import { TrapSet } from '../../src/honeypot/trap-set.js';
+import { Trap } from '../../src/honeypot/trap.js';
 import { FakeCaptcha } from '../fakes/fake-captcha.js';
 import { RecordingConnection } from '../fakes/recording-connection.js';
 import { TestDatabases } from '../fakes/test-databases.js';
@@ -368,10 +372,21 @@ describe('what Shieldon builds over the stores', () => {
     expect(options.trustedProxy).toBeUndefined();
 
     const pipeline = new InspectionPipeline([]);
-    const given = shieldon.panelOptions({ pipeline, trustedProxy: 'cloudflare' });
+    const components = new InMemoryComponentRepository();
+    const traps = new TrapSet([new Trap('/api/v2/hidden/7f3a9c2e', 'decoy', 'hiddenDecoy')], new Date(0));
+    const routes = { answering: () => null };
+    const edgeRanges = new LoadedEdgeRanges();
+    const given = shieldon.panelOptions({
+      pipeline,
+      trustedProxy: 'cloudflare',
+      components,
+      traps,
+      routes,
+      edgeRanges,
+    });
 
-    expect(given.pipeline).toBe(pipeline);
-    expect(given.trustedProxy).toBe('cloudflare');
+    expect(given).toMatchObject({ pipeline, trustedProxy: 'cloudflare', components, traps, routes, edgeRanges });
+    expect(options.components).toBeUndefined();
 
     const base = await serve(shieldonPanelHandler(options));
     const page = await fetch(`${base}/admin/login`);

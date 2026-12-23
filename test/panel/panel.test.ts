@@ -153,7 +153,7 @@ describe('the shell', () => {
       expect(response.headers.get('x-frame-options')).toBe('DENY');
     }
 
-    const json = await fetchFrom(base, '/shieldon/api/components', { headers: { ...API, cookie } });
+    const json = await fetchFrom(base, '/shieldon/api/approvals', { headers: { ...API, cookie } });
     expect(json.status).toBe(404);
     expect(await json.json()).toEqual({ message: '' });
 

@@ -11,14 +11,20 @@ mount it.
 The panel comes in stages. The first (P1a) served the login page, the
 panel's pages and the built files, with the accounts, sessions and the
 `shieldon admin` command behind them. P1b added signing in,
-two-factor authentication, sudo mode and the Account page's API. This
-one (P2a) serves the read-only pages: the Dashboard (`getDashboard`), the
-Rules (`listRules`, `getRule`), the Logs (`listLogs`), the Audit log
+two-factor authentication, sudo mode and the Account page's API. P2a
+served the read-only pages: the Dashboard (`getDashboard`), the Rules
+(`listRules`, `getRule`), the Logs (`listLogs`), the Audit log
 (`listAudit`), the Users (`listUsers`), the Settings (`getSettings`),
 the System page (`getSystem`, `runNetworkChecks`) and the Edge page's
-setup (`getEdge`, which the dashboard reads). Changing them (rules,
-settings, accounts, components, the edge) comes in the next stages; until
-then those API calls answer 404.
+setup (`getEdge`, which the dashboard reads). This one (P2b) adds the
+rest of the Edge pages and the Rule components page, read only: a
+provider's test (`testEdgeProvider`), its blocklist
+(`getEdgeBlocklist`), the edge networks' ranges (`listEdgeRanges`,
+`getEdgeRanges`, `checkEdgeRange`), the pipeline (`getPipeline`), the
+findings of an order being edited (`checkPipeline`), a dry run
+(`trialPipeline`), the scanner probes (`getProbes`) and their tester
+(`testProbe`). Changing them (rules, settings, accounts, components, the
+edge) comes in the next stages; until then those API calls answer 404.
 
 ## What is copied, and where
 
@@ -82,20 +88,34 @@ The intended differences, all in the frontend's words:
   "npx shieldon migrate"'), `secret.hintConfig` (the Settings and Edge
   pages' credential that the app's `staticSettings` give: "Comes from the
   static settings the app gives, not stored here") and
-  `edgePage.proxyNone` ("None: the trusted proxies given to the firewall
-  decide the client IP"). It adds three keys for this runtime's rows:
+  the Rule components page's and the Edge pages' words that no
+  screenshot shows, which name the app's pipeline and static settings
+  instead of `config/shieldon.php` or `php artisan shieldon:edge-ranges`:
+  `components.how.config` (the About tab), `components.fromConfig`,
+  `components.resetConfirm`, `components.resetDone`, `probes.intro`
+  (inside "Paths it looks for, and a tester", closed on the page),
+  `blocklist.keepBanNote` (the remove dialog) and `ranges.manualList`
+  (Azure's ranges only: "edit it below"). `components.how.config`,
+  `components.resetConfirm` and `components.resetDone` say that saved
+  order and switches apply from the next request, as PHP's do: true once
+  the firewall applies the stored layout (see "Rule components" below);
+  the stage that makes the page save must do that, or reword them. It
+  adds three keys for this runtime's rows:
   `system.row.node` ("Node.js") and `system.state.rest_api.not_installed`
   / `system.state.mcp.not_installed` ("Not available in this port yet").
 - **The copied tests that read those words** (`test/system.test.tsx`,
   `test/apikeys.test.tsx`, `test/logo.test.tsx`, `test/edge.test.tsx`,
-  `test/edgepage.test.tsx`) expect this port's.
+  `test/edgepage.test.tsx`, `test/components.test.tsx`) expect this
+  port's.
 - **The build** in `panel/public` is this frontend's, so its JavaScript
   and CSS hashes differ from the PHP repository's `public/`.
 
 None of these is on a page the screenshots compare outside the
 allow-list: the System page is allow-listed whole, and the other words
-are not on the seed's screens (the seed's edge state reads, and its
-Cloudflare token is stored, which shows `secret.hint`). After `--sync`,
+are not on the seed's screens (the Components page's words above are on
+its About tab, in a closed section or in a dialog; the seed's edge
+state reads, and its Cloudflare token is stored, which shows
+`secret.hint`). After `--sync`,
 apply them again (`git diff` shows what the copy undid).
 
 **PHP words still on a served page**, and why they stay:
@@ -115,12 +135,22 @@ apply them again (`git diff` shows what the copy undid).
   `route:cache`): the System page shows them only when the server says
   the configuration or the routes are cached, or the REST API is
   installed but not routed, which this port never reports.
-- The words of the pages not served yet: `edgePage` aside, the Edge
-  blocklist and ranges pages (`blocklist.keepBanNote`,
-  `ranges.manualList`), the Components page (`components.*`,
-  `probes.intro`, `stage.*.description`), the MCP and REST API words
-  (`mcp.disabledHint`, `mcp.notRoutedHint`, `mcp.install`,
-  `apiDocs.*`). Each is settled with its page.
+- The words of the Edge and Rule components baselines, compared to 0
+  pixels: `edgePage.intro` ("replaces the one in config/shieldon.php and
+  .env"), `edgePage.proxyNone` ("None: Laravel's TrustProxies decides
+  the client IP"), `edgePage.proxyHint` (`config/shieldon.php`,
+  `SHIELDON_TRUSTED_PROXY_PRESET`), `help.edge.sync_on_change`
+  (`shieldon:edge-sync`), `components.stored` ("Saved here over
+  config/shieldon.php") and the descriptions of the stages
+  `rule_list` (`shieldon:ban`), `honeypot`
+  (`php artisan shieldon:honeypot generate`), `header`
+  (`config/shieldon.php`) and `cookie` (`<x-shieldon::cookie-script />`). To raise in the PHP
+  repository as for `settings.intro`: name them in the contract's list
+  and allow-list them on the Edge and Components screenshots. An
+  earlier rewording of `edgePage.proxyNone` here was taken back for
+  this reason.
+- The MCP and REST API words (`mcp.disabledHint`, `mcp.notRoutedHint`,
+  `mcp.install`, `apiDocs.*`), settled with their pages.
 
 ### The server
 
@@ -195,9 +225,9 @@ The panel reads the firewall's own stores, given as options (`rules`,
 configured ones), each this process's memory by default. Where the PHP
 package reads the Laravel app, here:
 
-- **Dashboard.** `status.stages` lists the stages of the `pipeline`
-  option (`Shieldon.panelOptions({ pipeline })`) by their class names (`IpRule`, `component:<id>` for a rule
-  component), none without one; `status.enabled` is true (the panel does
+- **Dashboard.** `status.stages` lists the stages switched on, in the
+  order the Rule components page shows them (below), by their class
+  names (`IpRule`, `component:<id>` for a rule component); `status.enabled` is true (the panel does
   not see whether the app runs the firewall), and `status.logs` says
   whether a `logs` store was given.
 - **Settings.** Each setting's `default` is the PHP package's
@@ -261,6 +291,59 @@ package reads the Laravel app, here:
   default). A failure is named by its class only, never with its
   message, which could hold a connection string.
 
+- **Rule components.** The PHP package's configuration
+  (`shieldon.stages`) is the stages of the `pipeline` option here, in
+  their order, switched on; Shieldon's own stages it leaves out follow,
+  switched off, and the components of the `components` option
+  (`ComponentRepository`, `InMemoryComponentRepository` by default) go
+  before the first filter, switched off, as PHP's `PipelineCatalog`
+  places them. What the page stores (`pipeline.order`,
+  `pipeline.enabled`, `pipeline.disabled`) goes over that, as in PHP.
+  A stage's `class` is its JavaScript class name; the contract's cases
+  compare the descriptions of Shieldon's own stages as PHP words them,
+  so the three whose Core description names this package's tools
+  (`rule_list`, `honeypot`, `cookie`) are sent with the PHP package's
+  words (the frontend shows its own translations, not these). The
+  pipeline is read for its stages' classes and descriptions only. One
+  gap until the page can change it: the firewall runs the pipeline the
+  app builds in code, so the order and switches stored here (the seed's)
+  are shown and judged, not yet applied to requests; that comes with
+  the components' changes, with a Core builder that turns the stored
+  layout and the component store into the pipeline the firewall runs.
+  Until then two more gaps: the components have only the in-memory
+  store (no SQL `ComponentRepository` chosen by `database.driver` yet),
+  and a `ComponentStage` the app puts in its own pipeline is read as its
+  component from the `components` store, so the dashboard's
+  `status.stages` lists it (`component:<id>`) only when that store has
+  it and the stored switches turn it on.
+- **Dry run and probe tester.** `trialPipeline` runs only the stages
+  checked in memory, as PHP does: Shieldon's own (`ip`, `user_agent`,
+  `header`, `honeypot`, `probes`) built from the settings in force, the
+  components, and an app stage described with `cost: memory` (the
+  pipeline's own instance, which must then read only the request).
+  The crawlers the honeypot and the probes spare a long ban are those of
+  `rules.trusted_bots` as PHP's `StageFactory` reads them: Shieldon's
+  defaults unless `defaults` is false, then the app's `bots` (a name
+  mapped to `user_agents` and `domains`). The honeypot needs the `traps` option (`TrapFile` or `TrapSet`); without
+  one it lets every request through, as the stage does without a trap
+  file. The probes' route check and `testProbe`'s `route` ask the
+  `routes` option (`AppRoutes`), null without one; `lookup` is always
+  false (this port cannot tell a route that looks the path up). The
+  visitor the routes get in the tester is the firewall's: the path, the
+  method and the `Host` header, with `host` and `scheme` null, as Core's
+  `VisitorFactory` leaves them (PHP gives the request's host and
+  scheme, which this port's firewall does not read either). The ban
+  a deciding stage asks for is shown only where the firewall would store
+  it (`RequestedBans`); nothing is counted or stored.
+- **Edge blocklist and ranges.** The blocklist reads the sync state
+  (`edgeState`) and the bans, as PHP's `EdgeBlocklistView` does;
+  `sync_queued` is always false (this port has no queue). The ranges are
+  the edge networks' lists Shieldon ships (`EdgeRanges`), or those the
+  `edgeRanges` option gives (`new LoadedEdgeRanges(dir)` for lists
+  refreshed into `dir`). `testEdgeProvider` builds the provider from the
+  settings in force and reads its list through `edgeHttp`; in the tests a
+  fake answers, never the network.
+
 The screenshots of the pages served so far match the contract's
 baselines, 0 pixels apart in the Chromium `browser.json` names:
 
@@ -275,17 +358,19 @@ dependencies), takes the pages with `node scripts/panel-screenshots.mjs
 --base-url`, signing in as the harness does, and compares them with
 `contracts/panel/screenshots`. The pages served so far are Login (and
 mobile), Account, Dashboard (and mobile), Rules (and mobile), Logs,
-Audit, Users, Settings and System (allow-listed: it shows this runtime):
+Audit, Users, Settings, System (allow-listed: it shows this runtime),
+Edge, EdgeBlocklist, EdgeRanges and Components:
 
 ```sh
-PAGES=Login,Account,Dashboard,Rules,Logs,Audit,Users,Settings,System sh scripts/panel-port-screenshots.sh
+PAGES=Login,Account,Dashboard,Rules,Logs,Audit,Users,Settings,System,Edge,EdgeBlocklist,EdgeRanges,Components sh scripts/panel-port-screenshots.sh
 ```
 
 The dev server's seed (`test/panel/seed.ts`) loads every section the
 read-only pages show at the seed's frozen time: the accounts, the rules,
 the 360 log entries, the 27 audit entries, the stored settings (the
-Cloudflare token sealed as the panel stores it), the pipeline (its
-stages, for the dashboard) and the Cloudflare sync with a fake Cloudflare
+Cloudflare token sealed as the panel stores it), the pipeline (the PHP
+package's eight configured stages, the seed's stored order and switches
+as settings, and its two components) and the Cloudflare sync with a fake Cloudflare
 answering the network checks. The harness also runs on the built files alone
 (`node scripts/panel-screenshots.mjs --assets panel/public`) and
 matches the baselines.

@@ -17,7 +17,6 @@ import { InMemoryAccountStore } from '../../src/panel/in-memory-account-store.js
 import { InMemorySessionStore } from '../../src/panel/in-memory-session-store.js';
 import { InMemoryTwoFactorPolicyStore } from '../../src/panel/in-memory-two-factor-policy-store.js';
 import { Component } from '../../src/components/component.js';
-import { ComponentStage } from '../../src/components/component-stage.js';
 import { EdgeSyncResult } from '../../src/edge/edge-sync-result.js';
 import { Action } from '../../src/enums/action.js';
 import { AuditActorType } from '../../src/enums/audit-actor-type.js';
@@ -33,7 +32,15 @@ import type { PanelAuditRecord } from '../../src/panel/panel-audit.js';
 import { KeyedSecretBox } from '../../src/panel/keyed-secret-box.js';
 import { Panel, type PanelOptions } from '../../src/panel/panel.js';
 import { PasswordHasher } from '../../src/panel/password-hasher.js';
-import { BuiltinStages } from '../../src/pipeline/builtin-stages.js';
+import { FrequencyFilter } from '../../src/inspection/filters/frequency-filter.js';
+import { HeaderRule } from '../../src/inspection/rules/header-rule.js';
+import { HoneypotRule } from '../../src/inspection/rules/honeypot-rule.js';
+import { IpRule } from '../../src/inspection/rules/ip-rule.js';
+import { ProbeRule } from '../../src/inspection/rules/probe-rule.js';
+import { RuleListRule } from '../../src/inspection/rules/rule-list-rule.js';
+import { TrustedBotRule } from '../../src/inspection/rules/trusted-bot-rule.js';
+import { UserAgentRule } from '../../src/inspection/rules/user-agent-rule.js';
+import { InMemoryComponentRepository } from '../../src/storage/in-memory-component-repository.js';
 import { Rule } from '../../src/rules/rule.js';
 import { InMemoryCounterStore } from '../../src/storage/in-memory-counter-store.js';
 import { InMemoryEdgeStateRepository } from '../../src/storage/in-memory-edge-state-repository.js';
@@ -162,37 +169,18 @@ function at(time: string): Date {
 }
 
 /**
- * The seed's pipeline: its order, the stages switched off left out, the
- * components that are on. The built-in stages are not built (the seed has
- * no visitor to inspect): the dashboard reads only their classes.
+ * The app's pipeline the seed's cases were taken with: the stages of the
+ * PHP package's config/shieldon.php ("stages"), in their order. The seed's
+ * stored order and switches (its `pipeline` section, loaded as settings)
+ * and its components go over it on the Rule components page. The stages
+ * are not built (no case runs a visitor through the firewall): the panel
+ * reads only their classes, and builds those a dry run needs from the
+ * settings.
  */
-function seedPipeline(seed: Seed): InspectionPipeline {
-  const components = new Map(seed.components.map((data, index) => {
-    const component = Component.fromArray(data, (data as { id?: number }).id ?? index + 1);
+function seedPipeline(): InspectionPipeline {
+  const configured = [IpRule, RuleListRule, TrustedBotRule, HoneypotRule, ProbeRule, UserAgentRule, HeaderRule, FrequencyFilter];
 
-    return [component.stageId(), new ComponentStage(component)] as const;
-  }));
-  const builtins = new Map(
-    BuiltinStages.CLASSES.map((stage) => [stage.describe().id, Object.create(stage.prototype) as Stage] as const),
-  );
-  const stages: Stage[] = [];
-
-  for (const id of seed.pipeline.order) {
-    const component = components.get(id);
-    const builtin = builtins.get(id);
-
-    if (seed.pipeline.disabled.includes(id)) {
-      continue;
-    }
-
-    if (component !== undefined && seed.pipeline.enabled.includes(id)) {
-      stages.push(component);
-    } else if (builtin !== undefined) {
-      stages.push(builtin);
-    }
-  }
-
-  return new InspectionPipeline(stages);
+  return new InspectionPipeline(configured.map((stage) => Object.create(stage.prototype) as Stage));
 }
 
 /** The seed's settings as stored: each credential sealed, as UpdateSettings stores it. */
@@ -200,7 +188,12 @@ function storedSettings(seed: Seed, box: KeyedSecretBox): Map<string, unknown> {
   const schema = SettingsSchema.defaults();
   const stored = new Map<string, unknown>();
 
-  for (const [key, value] of Object.entries(seed.settings)) {
+  for (const [key, value] of [
+    ...Object.entries(seed.settings),
+    ['pipeline.order', seed.pipeline.order],
+    ['pipeline.enabled', seed.pipeline.enabled],
+    ['pipeline.disabled', seed.pipeline.disabled],
+  ] as const) {
     const secret = schema.has(key) && schema.setting(key).type === SettingType.Secret && typeof value === 'string';
 
     stored.set(key, secret ? box.seal(value) : value);
@@ -245,7 +238,10 @@ export async function loadSeed(options: Partial<PanelOptions> = {}): Promise<See
     settingsSecrets,
     edgeState,
     edgeHttp: cloudflare,
-    pipeline: seedPipeline(seed),
+    pipeline: seedPipeline(),
+    components: new InMemoryComponentRepository(
+      seed.components.map((data) => Component.fromArray(data, (data as { id: number }).id)),
+    ),
     ...options,
   });
 

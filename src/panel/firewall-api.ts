@@ -5,17 +5,16 @@ import type { EdgeSyncRecord } from '../edge/edge-sync-record.js';
 import { Action } from '../enums/action.js';
 import { Reason } from '../enums/reason.js';
 import { RuleType } from '../enums/rule-type.js';
-import type { InspectionPipeline } from '../inspection/inspection-pipeline.js';
 import type { LogEntry } from '../logs/log-entry.js';
 import { LogQuery } from '../logs/log-query.js';
 import { IpAddress } from '../net/ip-address.js';
 import { Dashboard } from '../queries/dashboard.js';
 import type { Rule } from '../rules/rule.js';
-import { ComponentStage } from '../components/component-stage.js';
+import type { PanelPipeline } from './panel-pipeline.js';
 import { enumCases, enumTryFrom } from '../support/enum.js';
 import type { PanelContext, PanelHandler } from './context.js';
 import { operation, type Operation } from './operations.js';
-import { describeEdgeError, PanelEdge, type RuleEdgeState } from './panel-edge.js';
+import type { PanelEdge, RuleEdgeState } from './panel-edge.js';
 import type { PanelSettings } from './panel-settings.js';
 import { checkQuery, isoSeconds, pageOf, paging, queryOf, type QueryRule } from './query.js';
 import { error, invalid, isoTime, json, type Reply } from './replies.js';
@@ -92,16 +91,16 @@ export interface FirewallData {
   settings: PanelSettings;
   edge: PanelEdge;
   clock: Clock;
-  /** The firewall's stages, for the dashboard; none when the app gave no pipeline. */
-  pipeline: InspectionPipeline | null;
+  /** The pipeline's layout, whose stages switched on the dashboard lists. */
+  pipeline: PanelPipeline;
   /** Whether a store of the log was given: the dashboard's "logs". */
   logging: boolean;
 }
 
 /**
  * The firewall's read-only pages (PHP `DashboardController`, the reads
- * of `RuleController`, `LogController` and `EdgeController::show()`):
- * getDashboard, listRules, getRule, listLogs and getEdge.
+ * of `RuleController` and `LogController`): getDashboard, listRules,
+ * getRule and listLogs.
  *
  * @internal Not exported from the package root.
  */
@@ -134,10 +133,6 @@ export class FirewallApi {
         { operationId: 'listLogs', method: 'GET', path: '/api/logs', auth: 'signed_in', permissions: ['logs:view'] },
         (context) => this.listLogs(context),
       ),
-      operation(
-        { operationId: 'getEdge', method: 'GET', path: '/api/edge', auth: 'signed_in', permissions: ['edge:view'] },
-        () => this.getEdge(),
-      ),
     ];
   }
 
@@ -147,9 +142,9 @@ export class FirewallApi {
    * class, a component by "component:<id>"), bans and CAPTCHA.
    */
   private async dashboard(): Promise<Reply> {
-    const { rules, logs, clock, settings, pipeline } = this.data;
+    const { rules, logs, clock, pipeline } = this.data;
     const stats = await new Dashboard(rules, logs, clock).run();
-    const inForce = await settings.load();
+    const { settings: inForce, layout } = await pipeline.current();
 
     return json(200, {
       stats: {
@@ -162,9 +157,7 @@ export class FirewallApi {
       },
       status: {
         enabled: true,
-        stages: (pipeline?.list() ?? []).map((stage) =>
-          stage instanceof ComponentStage && stage.component.id !== null ? stage.component.stageId() : stage.constructor.name,
-        ),
+        stages: layout.enabled().map((entry) => entry.stageClass?.name ?? entry.id()),
         captcha_driver: inForce.get('captcha.driver'),
         temporary_ban_seconds: inForce.get('bans.temporary_seconds'),
         escalation: inForce.get('bans.escalation.enabled'),
@@ -273,47 +266,6 @@ export class FirewallApi {
     return json(200, {
       data: (await this.data.logs.query(query)).map(logJson),
       meta: paging(await this.data.logs.count(query), page, perPage),
-    });
-  }
-
-  /**
-   * How the edge firewalls are set up and what the last sync of each did:
-   * only the providers' names, counts and their safe messages, never a
-   * credential.
-   */
-  private async getEdge(): Promise<Reply> {
-    let problems: Record<string, string>;
-    let drivers: string[] = [];
-    let dryRun = false;
-    let cap = 1000;
-
-    try {
-      const settings = await this.data.settings.load();
-
-      ({ problems } = await this.data.edge.providers(settings));
-      drivers = PanelEdge.drivers(settings);
-      dryRun = settings.bool('edge.dry_run', false);
-      cap = settings.int('edge.max_entries', 1000);
-    } catch (failure) {
-      problems = { edge: describeEdgeError(failure) };
-    }
-
-    let syncs: Record<string, unknown>[] | null;
-
-    try {
-      syncs = (await this.data.edge.state.syncs()).map(edgeSyncJson);
-    } catch {
-      // The table is missing (migrate) or the database is down: the page still shows the setup.
-      syncs = null;
-    }
-
-    return json(200, {
-      drivers,
-      dry_run: dryRun,
-      max_entries: cap,
-      problems,
-      syncs,
-      trusted_proxy: this.data.edge.trustedProxy,
     });
   }
 }

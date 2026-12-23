@@ -4,15 +4,17 @@ import { requestUrl } from '../middleware/request.js';
 /**
  * What a query parameter must be, as the PHP panel's Laravel rules say
  * (every one `nullable`: an empty value is no value): an integer within
- * bounds, one of a list, a string of at most `max` characters, or an
- * ISO 8601 date (PanelQuery.ISO_8601, and a real date).
+ * bounds, one of a list, a string of at most `max` characters (and,
+ * when `pattern` is given, matching its regex: Laravel's `regex`, with
+ * the rule's own message), or an ISO 8601 date (PanelQuery.ISO_8601, and
+ * a real date).
  *
  * @internal Not exported from the package root.
  */
 export type QueryRule =
   | { kind: 'integer'; min: number; max: number }
   | { kind: 'in'; values: readonly string[] }
-  | { kind: 'string'; max?: number }
+  | { kind: 'string'; max?: number; pattern?: { regex: RegExp; message: string } }
   | { kind: 'date' };
 
 /** The result of checking a query: the values given, or the 422's messages by parameter. */
@@ -99,10 +101,19 @@ function problems(field: string, value: string, rule: QueryRule): string[] {
     }
     case 'in':
       return rule.values.includes(value) ? [] : [`The selected ${name} is invalid.`];
-    case 'string':
-      return rule.max !== undefined && Array.from(value).length > rule.max
-        ? [`The ${name} field must not be greater than ${String(rule.max)} characters.`]
-        : [];
+    case 'string': {
+      const messages: string[] = [];
+
+      if (rule.max !== undefined && Array.from(value).length > rule.max) {
+        messages.push(`The ${name} field must not be greater than ${String(rule.max)} characters.`);
+      }
+
+      if (rule.pattern !== undefined && !rule.pattern.regex.test(value)) {
+        messages.push(rule.pattern.message);
+      }
+
+      return messages;
+    }
     case 'date':
       // Laravel's `date` asks PHP's strtotime(), which also takes words
       // ("tomorrow"): a value that is not ISO 8601 gets the format's

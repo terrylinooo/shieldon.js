@@ -20,7 +20,16 @@ import { InMemoryTwoFactorPolicyStore } from './in-memory-two-factor-policy-stor
 import { KeyedSecretBox } from './keyed-secret-box.js';
 import type { PanelAuditStore } from './panel-audit.js';
 import { InMemoryAuditStore } from './in-memory-audit-store.js';
+import type { AppRoutes } from '../contracts/app-routes.js';
+import type { ComponentRepository } from '../contracts/component-repository.js';
 import type { EdgeHttp } from '../contracts/edge-http.js';
+import type { TrapFile } from '../honeypot/trap-file.js';
+import type { TrapSet } from '../honeypot/trap-set.js';
+import { InMemoryComponentRepository } from '../storage/in-memory-component-repository.js';
+import { ComponentsApi } from './components-api.js';
+import { EdgeApi } from './edge-api.js';
+import { type EdgeRangesSource, LoadedEdgeRanges } from './edge-ranges-source.js';
+import { PanelPipeline } from './panel-pipeline.js';
 import type { EdgeStateRepository } from '../contracts/edge-state-repository.js';
 import type { LogRepository } from '../contracts/log-repository.js';
 import type { RuleRepository } from '../contracts/rule-repository.js';
@@ -131,8 +140,27 @@ export interface PanelOptions {
   edgeState?: EdgeStateRepository;
   /** The edge firewalls' HTTP client, for the System page's network checks: fetch() by default. */
   edgeHttp?: EdgeHttp;
-  /** The firewall's pipeline, whose stages the dashboard lists: none by default. */
+  /**
+   * The firewall's pipeline: its stages are the configuration the Rule
+   * components page shows (in their order, switched on), with Shieldon's
+   * own stages it leaves out switched off, and the dashboard lists those
+   * switched on. None by default.
+   */
   pipeline?: InspectionPipeline;
+  /** The components built in the panel: this process's memory by default (InMemoryComponentRepository). */
+  components?: ComponentRepository;
+  /** The app's honeypot traps, for the Rule components page's dry run: none by default (the honeypot then lets every request through, as without a trap file). */
+  traps?: TrapFile | TrapSet;
+  /** The app's routes, which win over a scanner probe's pattern, for the probe tester: none by default. */
+  routes?: AppRoutes;
+  /**
+   * The edge networks' ranges the Edge page lists: the ones Shieldon
+   * ships by default; give `new LoadedEdgeRanges(dir)` when the firewall
+   * loads refreshed ones from `dir`.
+   *
+   * @experimental Until the panel edits the ranges: it may change in a minor release.
+   */
+  edgeRanges?: EdgeRangesSource;
   /** The trusted-proxy preset of the firewall's VisitorFactory, shown on the Edge page: none by default. */
   trustedProxy?: string | null;
   /** How the app was set up, for the System page. */
@@ -328,7 +356,17 @@ export class Panel {
       options.trustedProxy ?? null,
     );
     const logging = options.logs !== undefined;
-    const firewallApi = new FirewallApi({ rules, logs, settings, edge, clock, pipeline: options.pipeline ?? null, logging });
+    const pipeline = new PanelPipeline(settings, options.components ?? new InMemoryComponentRepository(), options.pipeline ?? null);
+    const firewallApi = new FirewallApi({ rules, logs, settings, edge, clock, pipeline, logging });
+    const edgeApi = new EdgeApi({ settings, edge, rules, clock, ranges: options.edgeRanges ?? new LoadedEdgeRanges() });
+    const componentsApi = new ComponentsApi({
+      pipeline,
+      settings,
+      rules,
+      clock,
+      traps: options.traps ?? null,
+      routes: options.routes ?? null,
+    });
     const adminApi = new AdminApi(auditStore, this.accounts, policy);
     const settingsApi = new SettingsApi(settings);
     const systemApi = new SystemApi({
@@ -360,6 +398,8 @@ export class Panel {
       ...authApi.operations(),
       ...accountApi.operations(),
       ...firewallApi.operations(),
+      ...edgeApi.operations(),
+      ...componentsApi.operations(),
       ...adminApi.operations(),
       ...settingsApi.operations(),
       ...systemApi.operations(),

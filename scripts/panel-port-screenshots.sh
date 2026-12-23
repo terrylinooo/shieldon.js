@@ -19,7 +19,7 @@ cd "$(dirname "$0")/.."
 
 PORT=${PORT:-8710}
 OUT=${OUT:-.cache/panel-screenshots}
-PAGES=${PAGES:-Login,Account,Dashboard,Rules,Logs,Audit,Users,Settings,System}
+PAGES=${PAGES:-Login,Account,Dashboard,Rules,Logs,Audit,Users,Settings,System,Edge,EdgeBlocklist,EdgeRanges,Components}
 
 mkdir -p "$OUT"
 LOG=$(mktemp)
