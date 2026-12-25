@@ -20,7 +20,7 @@ const MAX_ITERATIONS = 100_000_000;
 
 /** Standard base64 without its padding, as the PHC string format writes it. */
 function b64(bytes: Uint8Array): string {
-  return Buffer.from(bytes).toString('base64').replace(/=+$/, '');
+  return Buffer.from(bytes).toString('base64').replaceAll('=', '');
 }
 
 /** The bytes of unpadded base64, or null when the text is not its canonical form. */

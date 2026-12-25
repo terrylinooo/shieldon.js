@@ -83,7 +83,8 @@ function isValidIpv6Groups(text: string, initialBlocks: number): boolean {
 
 /** The sixteen bytes of a valid IPv6 hex part plus its optional embedded IPv4 bytes. */
 function ipv6Bytes(hex: string, ipv4: readonly number[]): number[] {
-  const groupsOf = (part: string): number[] => (part === '' ? [] : part.split(':').map((group) => parseInt(group, 16)));
+  const groupsOf = (part: string): number[] =>
+    part === '' ? [] : part.split(':').map((group) => Number.parseInt(group, 16));
   const split = hex.indexOf('::');
   const head = groupsOf(split === -1 ? hex : hex.slice(0, split));
   const tail = split === -1 ? [] : groupsOf(hex.slice(split + 2));

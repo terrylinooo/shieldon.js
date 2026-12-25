@@ -517,7 +517,7 @@ export class Panel {
     }
 
     // Laravel matches a route with its trailing slashes trimmed: /shieldon/rules/ is /shieldon/rules.
-    const route = dispatch(this.operations, method, rest.replace(/\/+$/, ''));
+    const route = dispatch(this.operations, method, withoutTrailingSlashes(rest));
 
     if (route === null) {
       this.send(req, res, error(req, 404));
@@ -727,4 +727,15 @@ export class Panel {
     res.setHeader('Content-Length', String(body.length));
     res.end(req.method === 'HEAD' ? undefined : body);
   }
+}
+
+/** A loop, not `/\/+$/`: that takes quadratic time on a path of many slashes, which anyone may send. */
+function withoutTrailingSlashes(path: string): string {
+  let end = path.length;
+
+  while (path[end - 1] === '/') {
+    end--;
+  }
+
+  return path.slice(0, end);
 }

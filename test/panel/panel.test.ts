@@ -153,6 +153,9 @@ describe('the shell', () => {
       expect(response.headers.get('x-frame-options')).toBe('DENY');
     }
 
+    // Thousands of slashes that are not at the end, which a /\/+$/ would take quadratic time on.
+    expect((await fetchFrom(base, `/shieldon${'/'.repeat(12_000)}x`, { headers: { cookie } })).status).toBe(404);
+
     const json = await fetchFrom(base, '/shieldon/api/approvals', { headers: { ...API, cookie } });
     expect(json.status).toBe(404);
     expect(await json.json()).toEqual({ message: '' });
