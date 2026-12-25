@@ -15,5 +15,8 @@ panel/resources/panel/test/edgepage.test.tsx
 panel/resources/panel/test/logo.test.tsx
 panel/resources/panel/test/system.test.tsx
 
+# Waits for the page's title, which an effect sets after the heading.
+panel/resources/panel/test/auth.test.tsx
+
 # The build of that frontend (scripts/panel-check.sh builds it again).
 panel/public/

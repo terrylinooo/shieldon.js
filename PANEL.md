@@ -108,6 +108,8 @@ The intended differences, all in the frontend's words:
   `test/apikeys.test.tsx`, `test/apidocs.test.tsx`, `test/logo.test.tsx`,
   `test/edge.test.tsx`, `test/edgepage.test.tsx`,
   `test/components.test.tsx`) expect this port's.
+- `test/auth.test.tsx` waits for the page's title, which an effect sets
+  after the heading is on the page.
 - **The build** in `panel/public` is this frontend's, so its JavaScript
   and CSS hashes differ from the PHP repository's `public/`.
 
