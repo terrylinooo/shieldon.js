@@ -7,7 +7,10 @@ All notable changes to this package are documented here. The format follows
 ## [1.0.0] - Unreleased
 
 The first release: the port of Shieldon 3.x Core, with a middleware for
-`node:http` and connect / Express.
+`node:http` and connect / Express. It also carries the admin panel, as a
+preview: signing in, the Account page and every other page to read.
+Changing the rules, the settings, the users, the components and the edge
+from the panel, the REST API and the MCP server are not in this port yet.
 
 ### Added
 
@@ -213,8 +216,8 @@ The first release: the port of Shieldon 3.x Core, with a middleware for
     JSON answer. The operations' auth, permissions, sudo mode and rate
     limit are one table checked in one order, as later operations will
     be. Every event of the PHP panel's audit log for them goes to the
-    `audit` option's `PanelAuditTrail` (`AuditEvent`), until the audit
-    log comes: both are experimental until then.
+    `audit` option's `PanelAuditTrail` (`AuditEvent`), which keeps the
+    audit log (below).
   - Every contract case of those operations, the login page, the shell
     and the logo (76) is replayed through the API on the seed
     (`test/panel/cases.test.ts`), and 17 more up to their first step of
@@ -426,26 +429,11 @@ The first release: the port of Shieldon 3.x Core, with a middleware for
     edge setting change while `edge.sync_on_change` is on.
   - The Edge page's trusted-proxy hint names that key in all 15
     languages, and a configured logo reads "Set by the app".
-
-### Changed
-
-- `Shieldon.firewall()` and `Shieldon.middleware()` take no pipeline: they
-  run `Shieldon.pipeline`. `Firewall`, `ResolveChallenge` and
-  `ResetCounters` take a `PipelineRunner` (an `InspectionPipeline` or an
-  `ArrangedPipeline`); `PipelineTrial` takes a build that may resolve
-  later.
-- The panel's `pipeline` option takes an `ArrangedPipeline`, whose
-  stages, components, traps, routes and settings the panel then reads
-  (its own `settings` and `staticSettings` are left out), or an
-  `InspectionPipeline` built by hand, only described. `panelOptions()`
-  gives the configured `ArrangedPipeline`; `panelOptions({ pipeline })`
-  a pipeline built by hand.
-- `VERSION` now lives on `Firewall` (`Firewall.VERSION`, as PHP's
-  `Firewall::VERSION`); the root `VERSION` export stays as an alias, and
-  the stage 0 placeholder module `src/version.ts` is gone.
-- `SqlSessionStore.read()` gives back the key it was asked for, not the
-  row's id: PostgreSQL pads a `CHAR(64)` id shorter than 64 characters
-  with spaces.
-- `shieldon admin --prefix` now also goes with a JSON configuration and the
-  `SHIELDON_DB_*` variables; only a module of the panel's options refuses
-  it.
+- `Shieldon.firewall()` and `Shieldon.middleware()` run
+  `Shieldon.pipeline`. `Firewall`, `ResolveChallenge` and `ResetCounters`
+  take a `PipelineRunner` (an `InspectionPipeline` or an
+  `ArrangedPipeline`). The panel's `pipeline` option takes an
+  `ArrangedPipeline`, whose stages, components, traps, routes and settings
+  the panel then reads, or an `InspectionPipeline` built by hand, only
+  described.
+- `Firewall.VERSION`, also exported as `VERSION`.
