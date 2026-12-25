@@ -27,7 +27,7 @@
   },
   "type": "module",
   "bin": {
-    "shieldon": "./dist/cli/bin.js"
+    "shieldon": "dist/cli/bin.js"
   },
   "exports": {
     ".": {

@@ -4,7 +4,7 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses
 [Semantic Versioning](https://semver.org/).
 
-## [1.0.0] - Unreleased
+## [1.0.0] - 2026-12-25
 
 The first release: the port of Shieldon 3.x Core, with a middleware for
 `node:http` and connect / Express. It also carries the admin panel, as a
