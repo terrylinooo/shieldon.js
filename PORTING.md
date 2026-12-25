@@ -96,6 +96,26 @@ Coverage-exclusion pragmas (`/* v8 ignore ... */`) are allowed only for
 genuinely unreachable platform branches, each with a one-line justification
 next to it.
 
+## Releasing
+
+`.github/workflows/release.yml` publishes to npm by trusted publishing (no
+token) when a version tag is pushed. For each release:
+
+1. Set the version in `package.json` (and its lock file) and
+   `Firewall.VERSION`, and give its entry in `CHANGELOG.md` the day's date
+   instead of "Unreleased".
+2. Commit, push, and wait for CI.
+3. The first version only: `npm login` and `npm publish` by hand, since
+   npm's trusted publishers are set on a package that exists.
+4. `git tag v1.0.0 && git push origin v1.0.0`.
+
+The workflow runs CI's gates again, refuses a tag that is not the version or
+has no dated changelog entry, and publishes unless npm has the version
+already. A pre-release goes to the `next` dist-tag. Before the second
+version, add the trusted publisher in the package's settings on npm: owner
+`terrylinooo`, repository `shieldon.js`, workflow `release.yml`, `npm
+publish` allowed; npm drops it when nothing is published within 2 days.
+
 ## Conventions (PHP -> TypeScript)
 
 ### Naming and layout
