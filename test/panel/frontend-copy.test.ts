@@ -57,7 +57,7 @@ describe('the copied frontend and contract', () => {
 
     expect(pkg.files).toContain('panel/public');
     expect(pkg.files.filter((entry) => entry.startsWith('panel') || entry.startsWith('contracts'))).toEqual(['panel/public']);
-    expect(pkg.bin).toEqual({ shieldon: './dist/cli/bin.js' });
+    expect(pkg.bin).toEqual({ shieldon: 'dist/cli/bin.js' });
     expect(readFileSync(join(root, 'src/cli/bin.ts'), 'utf8').startsWith('#!/usr/bin/env node\n')).toBe(true);
   });
 
